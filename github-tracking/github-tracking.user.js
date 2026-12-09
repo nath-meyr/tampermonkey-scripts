@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Tracking GitHub : temps passé sur les PR
 // @namespace    nath-meyr/github-tracking
-// @version      1.2.0
-// @description  Mesure le temps actif passé sur chaque PR (onglet visible + activité récente) et note les clics « Viewed » sur les fichiers. Une bulle affiche l'état et les réglages. Envoi optionnel dans db/vues/ d'un repo GitHub à configurer.
+// @version      1.3.0
+// @description  Mesure le temps actif passé sur chaque PR GitHub et, en option, chaque PRD d'un outil de PRD (onglet visible + activité récente) et note les clics « Viewed » sur les fichiers. Une bulle affiche l'état et les réglages. Envoi optionnel dans db/vues/ d'un repo GitHub à configurer.
 // @match        https://github.com/*
 // @homepageURL  https://github.com/nath-meyr/tampermonkey-scripts/tree/main/github-tracking
 // @run-at       document-idle
@@ -20,6 +20,10 @@
   - le temps actif par PR, minute par minute : l'onglet est visible, la fenêtre a le focus,
     et tu as bougé la souris, tapé ou défilé dans la dernière minute ;
     séparé entre « files » (Files changed), « commits » et « conv » (le reste de la PR) ;
+  - en option, le temps actif sur les pages de PRD (chemin /prd/<uuid>) d'un site ajouté par toi dans les
+    réglages Tampermonkey du script (« User matches ») : son adresse n'est pas dans ce fichier.
+    Découpage : « page » (avant/après, /v/N/page), « spec », « plan » (?segment=) et « conv » (le reste) ;
+    clé « omni:<uuid> », plus le numéro et le titre du PRD lus sur la page (champ « ti » du fichier du jour) ;
   - chaque clic sur la case « Viewed » d'un fichier : heure, chemin du fichier, coché ou décoché.
 
   Une bulle (en bas à gauche, déplaçable) montre si la mesure tourne, le temps du jour sur la PR
@@ -35,7 +39,8 @@
   Format d'un fichier du jour :
   { "v": 1,
     "m":  { "vertuoza/vertuo-soft#123|files|14:05": 55, ... },   // secondes actives dans la minute
-    "vf": [ { "id": "...", "k": "vertuoza/vertuo-soft#123", "t": "14:06", "f": "src/a.php", "v": true } ] }
+    "vf": [ { "id": "...", "k": "vertuoza/vertuo-soft#123", "t": "14:06", "f": "src/a.php", "v": true } ],
+    "ti": { "omni:<uuid>": { "n": 12, "ti": "Titre du PRD", "o": "https://<site>" } } }   // PRD vus ce jour-là
 */
 
 (function () {
@@ -53,7 +58,24 @@
   const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
   /* ---------- PR affichée ---------- */
+  // tout site autre que github.com où le script tourne est l'outil de PRD ajouté dans « User matches »
+  const OMNI = location.hostname !== "github.com";
+  function currentPrd() {
+    const m = location.pathname.match(/^\/prd\/([0-9a-f-]{36})(\/v\/\d+\/page)?/i);
+    if (!m) return null;
+    const q = new URLSearchParams(location.search), seg = q.get("segment");
+    const section = m[2] ? "page" : seg === "spec" || seg === "plan" ? seg : "conv";
+    return { k: `omni:${m[1].toLowerCase()}`, section };
+  }
+  // numéro et titre du PRD affiché : « PRD #12 » et le H1 sur le dossier, « PRD 12: before and after » sur la page avant/après
+  function prdInfo() {
+    const h1 = (document.querySelector("h1") || {}).textContent || "";
+    const num = (document.body.innerText.match(/PRD #(\d+)/) || h1.match(/^PRD (\d+)/) || [])[1];
+    const ti = /^PRD \d+:/.test(h1) ? "" : h1.trim();
+    return { n: num ? +num : null, ti: ti.slice(0, 200) };
+  }
   function currentPr() {
+    if (OMNI) return currentPrd();
     const m = location.pathname.match(/^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/([^/?#]+))?/);
     if (!m) return null;
     const part = (m[4] || "").toLowerCase();
@@ -96,6 +118,12 @@
     dd.m[key] = Math.min(60, (dd.m[key] || 0) + TICK);
     saveQ(q);
     bumpH(ymd(now), x => { const k = `${pr.k}|${pr.section}`; x.t[k] = (x.t[k] || 0) + TICK; });
+    if (OMNI) {
+      const info = prdInfo(), known = (dd.ti || {})[pr.k] || {};
+      const merged = { n: info.n || known.n || null, ti: info.ti || known.ti || "", o: location.origin };
+      if (merged.n !== known.n || merged.ti !== known.ti) { const q2 = loadQ(), d2 = day(q2, ymd(now)); (d2.ti = d2.ti || {})[pr.k] = merged; saveQ(q2); }
+      const names = GM_getValue("names", {}); if (merged.n || merged.ti) { names[pr.k] = merged; GM_setValue("names", names); }
+    }
   }
   setInterval(tick, TICK * 1000);
 
@@ -125,7 +153,7 @@
   }
   document.addEventListener("click", e => {
     const pr = currentPr();
-    if (!pr || !(e.target instanceof Element) || e.composedPath().includes(host)) return;
+    if (OMNI || !pr || !(e.target instanceof Element) || e.composedPath().includes(host)) return;
     const el = viewedControl(e.target);
     if (!el) return;
     const path = filePath(el), when = new Date();
@@ -161,6 +189,7 @@
       for (const [k, s] of Object.entries(part.m)) base.m[k] = Math.min(60, (base.m[k] || 0) + s);
       const seen = new Set(base.vf.map(x => x.id));
       for (const x of part.vf) if (!seen.has(x.id)) base.vf.push(x);
+      if (part.ti) base.ti = Object.assign(base.ti || {}, part.ti);
       const res = await api("PUT", path, { message: `vues: ${d}`, content: b64e(JSON.stringify(base)), ...(cur.status === 200 ? { sha: cur.json.sha } : {}) });
       if (res.status === 200 || res.status === 201) return;
       if (res.status !== 409 && res.status !== 422) throw new Error(`écriture ${res.status} ${res.json && res.json.message || ""}`);
@@ -178,14 +207,15 @@
     try {
       for (const d of days) {
         const part = snap[d];
-        if (!Object.keys(part.m).length && !part.vf.length) continue;
+        if (!Object.keys(part.m).length && !part.vf.length && !Object.keys(part.ti || {}).length) continue;
         await sendDay(d, part);
         // retire de la file ce qui vient de partir ; ce qui a été ajouté pendant l'envoi reste
         const q = loadQ(), dd = q[d];
         if (dd) {
           for (const [k, s] of Object.entries(part.m)) { dd.m[k] = (dd.m[k] || 0) - s; if (dd.m[k] <= 0) delete dd.m[k]; }
           const sent = new Set(part.vf.map(x => x.id)); dd.vf = dd.vf.filter(x => !sent.has(x.id));
-          if (!Object.keys(dd.m).length && !dd.vf.length) delete q[d];
+          for (const [k, v] of Object.entries(part.ti || {})) if (dd.ti && JSON.stringify(dd.ti[k]) === JSON.stringify(v)) delete dd.ti[k];
+          if (!Object.keys(dd.m).length && !dd.vf.length && !Object.keys(dd.ti || {}).length) delete q[d];
           saveQ(q);
         }
       }
@@ -202,8 +232,9 @@
      Dans un shadow DOM : le CSS de GitHub ne la touche pas, et elle ne touche pas GitHub.
      Les variables de couleur de GitHub traversent le shadow DOM : la bulle suit le thème clair ou sombre. */
   const ANCHORS = { tl: [0, 0], tc: [1, 0], tr: [2, 0], ml: [0, 1], mr: [2, 1], bl: [0, 2], bc: [1, 2], br: [2, 2] };
-  const ui = Object.assign({ anchor: "bl", open: false }, GM_getValue("ui", {}));
-  const saveUi = () => GM_setValue("ui", { anchor: ui.anchor, open: ui.open });
+  // seule la position est retenue : le panneau démarre toujours fermé et ne s'ouvre qu'au clic sur la pastille
+  const ui = { anchor: GM_getValue("ui", {}).anchor || "bl", open: false };
+  const saveUi = () => GM_setValue("ui", { anchor: ui.anchor });
 
   const host = document.createElement("div");
   host.id = "gt-bubble";
@@ -211,6 +242,7 @@
   root.innerHTML = `<style>
     :host{all:initial}
     *{box-sizing:border-box}
+    [hidden]{display:none!important}  /* sinon display:flex de .panel l'emporte et le panneau reste visible */
     .w{position:fixed;z-index:2147482990;display:flex;flex-direction:column;gap:8px;font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--fgColor-default,#1f2328)}
     .pill{all:unset;cursor:pointer;touch-action:none;display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;
       background:var(--bgColor-default,#fff);border:1px solid var(--borderColor-default,#d1d9e0);box-shadow:0 4px 14px rgba(0,0,0,.18);
@@ -259,7 +291,7 @@
     <div class="panel" hidden>
       <div><div class="st"><span class="dot"></span><span class="stt"></span></div><div class="sub sts"></div></div>
       <div class="pr"></div>
-      <div class="sec"><h4>Aujourd'hui, toutes les PR</h4><div class="today"></div></div>
+      <div class="sec"><h4>Aujourd'hui, PR et PRD</h4><div class="today"></div></div>
       <div class="sec"><h4>Envoi</h4><div class="kv sync"></div>
         <div class="row" style="margin-top:8px"><button class="b send" type="button">Envoyer maintenant</button></div>
         <div class="msg"></div></div>
@@ -283,7 +315,13 @@
 
   const dur = sec => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)}`; };
   const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const SECN = { files: "fichiers", conv: "conversation", commits: "commits" };
+  const SECN = { files: "fichiers", conv: "conversation", commits: "commits", page: "avant/après", spec: "spec", plan: "plan" };
+  const SECS = ["files", "page", "spec", "plan", "conv", "commits"];
+  const isPrd = k => k.startsWith("omni:");
+  const prdName = k => { const x = GM_getValue("names", {})[k] || {}; return x.n ? `PRD #${x.n}` : "PRD"; };
+  const label = k => isPrd(k) ? prdName(k) : k;
+  const linkOf = k => isPrd(k) ? { url: `${(GM_getValue("names", {})[k] || {}).o || location.origin}/prd/${k.slice(5)}`, txt: prdName(k), tip: (GM_getValue("names", {})[k] || {}).ti || k }
+    : (() => { const [o, n] = k.split("#"); return { url: `https://github.com/${o}/pull/${n}`, txt: `${o.split("/")[1]} #${n}`, tip: k }; })();
   let msgTimer;
   function note(t, bad) {
     const m = $(".msg"); clearTimeout(msgTimer);
@@ -293,10 +331,10 @@
 
   function state() {
     const pr = currentPr();
-    if (!pr) return { cls: "", t: "Hors PR", s: "La mesure démarre sur une page de PR." };
+    if (!pr) return { cls: "", t: OMNI ? "Hors PRD" : "Hors PR", s: OMNI ? "La mesure démarre sur la page d'un PRD." : "La mesure démarre sur une page de PR." };
     if (document.visibilityState !== "visible" || !document.hasFocus()) return { cls: "", t: "En pause", s: "Onglet ou fenêtre en arrière-plan." };
     if (Date.now() - lastInput > IDLE * 1000) return { cls: "", t: "En pause", s: `Aucune activité depuis plus de ${IDLE} s : bouge la souris ou défile pour reprendre.` };
-    return { cls: "rec", t: "Mesure en cours", s: `${SECN[pr.section]} de ${pr.k}` };
+    return { cls: "rec", t: "Mesure en cours", s: `${SECN[pr.section]} de ${label(pr.k)}` };
   }
   function todayH() { return loadH()[ymd(new Date())] || { t: {}, v: {} }; }
   function byPr(x) {
@@ -311,17 +349,17 @@
     const cur = pr && prs[pr.k];
     const configured = !!(repo() && GM_getValue("token", "")), err = GM_getValue("lastError", "");
     for (const d of root.querySelectorAll(".dot")) d.className = `dot ${st.cls}`;
-    $(".lbl").textContent = pr ? `${dur(cur ? cur.sec : 0)} sur cette PR` : `${dur(total)} aujourd'hui`;
+    $(".lbl").textContent = pr ? `${dur(cur ? cur.sec : 0)} sur ce${OMNI ? " PRD" : "tte PR"}` : `${dur(total)} aujourd'hui`;
     const warn = $(".warn"); warn.hidden = configured && !err; warn.className = `warn ${err ? "bad" : ""}`;
     pill.title = `Tracking GitHub · ${st.t}${err ? " · dernier envoi raté" : configured ? "" : " · envoi non configuré"} · cliquer pour ouvrir · glisser pour déplacer`;
     if (!ui.open) return;
     $(".stt").textContent = st.t; $(".sts").textContent = st.s;
-    $(".pr").innerHTML = pr ? `<h4>Cette PR aujourd'hui</h4><div class="big">${dur(cur ? cur.sec : 0)}</div>
-      <div class="sub">${cur ? ["files", "conv", "commits"].filter(s => cur.by[s]).map(s => `${SECN[s]} ${dur(cur.by[s])}`).join(" · ") : "rien encore"}${x.v[pr.k] ? ` · ${x.v[pr.k]} fichier${x.v[pr.k] > 1 ? "s" : ""} marqué${x.v[pr.k] > 1 ? "s" : ""} Viewed` : ""}</div>` : "";
+    $(".pr").innerHTML = pr ? `<h4>${OMNI ? "Ce PRD" : "Cette PR"} aujourd'hui</h4><div class="big">${dur(cur ? cur.sec : 0)}</div>
+      <div class="sub">${cur ? SECS.filter(s => cur.by[s]).map(s => `${SECN[s]} ${dur(cur.by[s])}`).join(" · ") : "rien encore"}${x.v[pr.k] ? ` · ${x.v[pr.k]} fichier${x.v[pr.k] > 1 ? "s" : ""} marqué${x.v[pr.k] > 1 ? "s" : ""} Viewed` : ""}</div>` : "";
     $(".pr").hidden = !pr;
     const list = Object.values(prs).sort((a, b) => b.sec - a.sec).slice(0, 6);
-    $(".today").innerHTML = `<div class="big">${dur(total)}</div><div class="sub" style="margin-bottom:6px">sur ${Object.keys(prs).length} PR</div>` +
-      (list.length ? `<ul>${list.map(p => { const [o, n] = p.k.split("#"); return `<li><b>${dur(p.sec)}</b><a href="https://github.com/${esc(o)}/pull/${esc(n)}" title="${esc(p.k)}">${esc(o.split("/")[1])} #${esc(n)}</a></li>`; }).join("")}</ul>` : "");
+    $(".today").innerHTML = `<div class="big">${dur(total)}</div><div class="sub" style="margin-bottom:6px">sur ${Object.keys(prs).length} PR ou PRD</div>` +
+      (list.length ? `<ul>${list.map(p => { const l = linkOf(p.k); return `<li><b>${dur(p.sec)}</b><a href="${esc(l.url)}" title="${esc(l.tip)}">${esc(l.txt)}</a></li>`; }).join("")}</ul>` : "");
     const q = loadQ(); let wait = 0, views = 0;
     for (const d of Object.values(q)) { wait += Object.values(d.m).reduce((a, b) => a + b, 0); views += d.vf.length; }
     const lf = GM_getValue("lastFlush", 0);
@@ -335,7 +373,9 @@
     if (root.activeElement !== $(".repo")) $(".repo").value = repo();
   }
 
-  function toggle(open = !ui.open) { ui.open = open; panel.hidden = !open; saveUi(); place(); render(); }
+  function toggle(open = !ui.open) { ui.open = open; panel.hidden = !open; place(); render(); }
+  // un clic ailleurs sur la page referme le panneau
+  document.addEventListener("pointerdown", e => { if (ui.open && !e.composedPath().includes(host)) toggle(false); }, true);
 
   /* ancrage : 8 positions sur les bords, glisser-déposer comme dans PR Review Filter */
   function place() {

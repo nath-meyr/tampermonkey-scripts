@@ -4,6 +4,8 @@ Bulle flottante sur l'onglet *Files changed* des pull requests GitHub, pour reli
 
 **[➜ Installer](https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/pr-review-filter/pr-review-filter.user.js)** (Tampermonkey requis, voir le [README principal](../README.md))
 
+![Filtre Code › Repository sur une PR : seuls les 4 fichiers Repository restent affichés](screenshot.png)
+
 ## Ce que ça fait
 
 - **Filtre les fichiers par catégorie** : Code, Tests, Docs, Config. Le diff et l'arbre des fichiers n'affichent que la catégorie choisie.

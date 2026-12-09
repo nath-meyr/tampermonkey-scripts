@@ -2,6 +2,18 @@
 
 One folder per tool: `<tool>/<tool>.user.js` plus `<tool>/README.md` (what it does, how to configure, version history). The `.user.js` suffix makes Tampermonkey offer the install. The root README is only an index: one row per tool with its install link.
 
+## Documenting a script
+
+Every tool's README says, in French, for the colleagues who install it:
+
+- **What it does**: one sentence on the page it runs on and the problem it solves, then one bullet per feature.
+- **How to use it**: where the UI appears and what each control does.
+- **How to configure it**, if it has settings, and where they are stored.
+- **A screenshot** (`<tool>/screenshot.png`) of the tool at work, taken on a public page: the repo is public, so never capture a private repository, a name or an avatar.
+- **Version history**: one row per `@version`.
+
+Add a row for the tool in the root README's table. When a change adds, removes or changes a feature, update the README in the same commit, and retake the screenshot if the UI changed.
+
 ## Changing a script
 
 - Always bump `@version` in the header. Tampermonkey only updates when the version is higher.

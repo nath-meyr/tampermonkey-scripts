@@ -10,7 +10,8 @@ Bulle flottante sur l'onglet *Files changed* des pull requests GitHub, pour reli
 
 - **Filtre les fichiers par catégorie** : Code, Tests, Docs, Config. Le diff et l'arbre des fichiers n'affichent que la catégorie choisie.
 - **Sous-catégories** : sous une catégorie, des pastilles affinent le filtre (Code › UseCase, Mapper, Repository…). Un fichier est gardé s'il correspond à la catégorie **ET** à la sous-catégorie.
-- **Tout marquer vu** : un clic coche *Viewed* sur tous les fichiers du groupe affiché (ou les décoche).
+- **Tout marquer vu** : un clic coche *Viewed* sur tous les fichiers du groupe affiché (ou les décoche). Sur une grosse PR, où GitHub n'affiche pas tous les fichiers d'un coup, les fichiers sont marqués directement auprès de GitHub puis la page se recharge.
+- **Grosses PR** : les compteurs et le filtre portent sur tous les fichiers de la PR, même ceux que GitHub n'a pas encore chargés.
 - **Couleurs** : chaque fichier est surligné de la couleur de sa catégorie (désactivable).
 - **Déplaçable** : glisser la bulle vers l'un des 8 bords ou coins de l'écran ; la position est mémorisée.
 
@@ -32,6 +33,7 @@ Plusieurs motifs se séparent par des virgules. Les réglages sont enregistrés 
 
 | Version | Changement |
 |---|---|
+| 4.5 | Grosses PR : compte et filtre tous les fichiers malgré le chargement progressif de GitHub, « Tout marquer vu » marche sur les fichiers pas encore chargés |
 | 4.4 | Mises à jour servies par ce repo, dossier `pr-review-filter/` (avant : gist) |
 | 4.2 | Sous-catégories (filtre ET) |
 | 4.1 | Bulle déplaçable sur 8 positions |

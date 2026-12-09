@@ -1,14 +1,14 @@
 // ==UserScript==
 // @name         PR Review Filter
 // @namespace    vertuoza
-// @version      4.3
+// @version      4.4
 // @description  Bulle flottante pour filtrer les fichiers d'une PR GitHub par catégories configurables et tout marquer comme vu
 // @match        https://github.com/*
 // @grant        none
-// @homepageURL  https://github.com/nath-meyr/tampermonkey-scripts
+// @homepageURL  https://github.com/nath-meyr/tampermonkey-scripts/tree/main/pr-review-filter
 // @run-at       document-idle
-// @updateURL    https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/pr-review-filter.user.js
-// @downloadURL  https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/pr-review-filter.user.js
+// @updateURL    https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/pr-review-filter/pr-review-filter.user.js
+// @downloadURL  https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/pr-review-filter/pr-review-filter.user.js
 // ==/UserScript==
 
 (function () {

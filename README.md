@@ -1,20 +1,20 @@
 # Tampermonkey scripts
 
-Userscripts pour se faciliter la vie au quotidien.
+Userscripts pour se faciliter la vie au quotidien. Un dossier par outil, avec son propre README.
 
 ## Installer
 
 1. Installer l'extension [Tampermonkey](https://www.tampermonkey.net).
    Sur Chrome : `chrome://extensions` → Tampermonkey → *Détails* → activer *Autoriser les scripts utilisateur*.
-2. Cliquer sur le lien *Installer* du script voulu ci-dessous, puis sur **Installer** dans Tampermonkey.
+2. Cliquer sur le lien *Installer* de l'outil voulu ci-dessous, puis sur **Installer** dans Tampermonkey.
 
 Les mises à jour arrivent toutes seules (ou tout de suite via Tampermonkey → *Rechercher des mises à jour*).
 
-## Scripts
+## Outils
 
-| Script | Description | Installer |
+| Outil | Description | Installer |
 |---|---|---|
-| PR Review Filter | Bulle flottante sur les PR GitHub (*Files changed*) : filtre les fichiers par catégorie et sous-catégorie (Code › UseCase, Mapper, Repository…), les colore, et marque tout un groupe comme *Viewed* en un clic. Déplaçable sur 8 positions, catégories configurables via ⚙️. | [Installer](https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/pr-review-filter.user.js) |
+| [PR Review Filter](pr-review-filter/) | Filtre les fichiers des PR GitHub par catégorie et sous-catégorie, et les marque comme *Viewed* en un clic. | [Installer](https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/pr-review-filter/pr-review-filter.user.js) |
 
 ## Contribuer
 

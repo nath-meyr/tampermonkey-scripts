@@ -15,6 +15,7 @@ Les mises à jour arrivent toutes seules (ou tout de suite via Tampermonkey → 
 | Outil | Description | Installer |
 |---|---|---|
 | [PR Review Filter](pr-review-filter/) | Filtre les fichiers des PR GitHub par catégorie et sous-catégorie, et les marque comme *Viewed* en un clic. | [Installer](https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/pr-review-filter/pr-review-filter.user.js) |
+| [Officient – budget en jours](officient-jours/) | Affiche le budget de congés Officient en jours (7 h 36 par jour), à côté des heures. | [Installer](https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/officient-jours/officient-jours.user.js) |
 
 ## Contribuer
 

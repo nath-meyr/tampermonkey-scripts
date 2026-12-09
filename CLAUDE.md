@@ -33,3 +33,5 @@ Installed copies fetch updates from the `@updateURL` they were installed with. N
 ## Legacy redirect (do not edit)
 
 Gist `29c894e3ec1eec3aa1e5d54c1789f62d` holds v4.4, whose `@updateURL` points at `pr-review-filter/pr-review-filter.user.js`. It only moves old gist installs over to this repo.
+
+Secret gist `222dc66c791c79b551fca2b96b29e125` holds github-tracking v1.0.1, whose `@updateURL` points at `github-tracking/github-tracking.user.js`. Same role.

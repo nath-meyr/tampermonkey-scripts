@@ -15,7 +15,7 @@ Rien d'autre n'est enregistré : ni le contenu des pages, ni les autres sites.
 
 Une petite bulle en bas à gauche de github.com affiche le temps du jour sur la PR ouverte, ou le total du jour ailleurs. Le point est vert quand la mesure tourne, gris en pause. Une pastille orange signale que l'envoi n'est pas configuré ; une rouge, que le dernier envoi a échoué.
 
-Un clic ouvre le panneau : état de la mesure, temps du jour sur cette PR (fichiers, conversation, commits, fichiers marqués *Viewed*), les PR du jour, l'envoi (repo, en attente, dernier envoi, erreur) et les réglages. Glisser la bulle la range sur un des 8 bords ou coins de l'écran ; si elle se perd, le menu Tampermonkey **Remettre la bulle en bas à gauche** la ramène.
+Un clic sur la bulle ouvre le panneau (un clic ailleurs ou Échap le referme) : état de la mesure, temps du jour sur cette PR (fichiers, conversation, commits, fichiers marqués *Viewed*), les PR du jour, l'envoi (repo, en attente, dernier envoi, erreur) et les réglages. Glisser la bulle la range sur un des 8 bords ou coins de l'écran ; si elle se perd, le menu Tampermonkey **Remettre la bulle en bas à gauche** la ramène.
 
 ## Configurer l'envoi (optionnel)
 
@@ -44,6 +44,7 @@ Une fois l'envoi configuré : toutes les 30 minutes (ou tout de suite avec **Env
 
 | Version | Changement |
 |---|---|
+| 1.2.1 | Le panneau de la bulle reste fermé : il s'ouvre au clic sur la pastille et se referme au clic ailleurs (ou Échap) |
 | 1.2.0 | Bulle d'état et de réglages sur github.com à la place des entrées du menu Tampermonkey ; bouton qui ouvre le formulaire de token prérempli |
 | 1.1.0 | Repo de destination configurable via le menu ; envoi désactivé tant qu'il n'est pas réglé |
 | 1.0.1 | Mises à jour servies par ce repo, dossier `github-tracking/` (avant : gist) |

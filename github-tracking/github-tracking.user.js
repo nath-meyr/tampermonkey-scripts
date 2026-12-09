@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tracking GitHub : temps passé sur les PR
 // @namespace    nath-meyr/github-tracking
-// @version      1.2.0
+// @version      1.2.1
 // @description  Mesure le temps actif passé sur chaque PR (onglet visible + activité récente) et note les clics « Viewed » sur les fichiers. Une bulle affiche l'état et les réglages. Envoi optionnel dans db/vues/ d'un repo GitHub à configurer.
 // @match        https://github.com/*
 // @homepageURL  https://github.com/nath-meyr/tampermonkey-scripts/tree/main/github-tracking
@@ -202,8 +202,9 @@
      Dans un shadow DOM : le CSS de GitHub ne la touche pas, et elle ne touche pas GitHub.
      Les variables de couleur de GitHub traversent le shadow DOM : la bulle suit le thème clair ou sombre. */
   const ANCHORS = { tl: [0, 0], tc: [1, 0], tr: [2, 0], ml: [0, 1], mr: [2, 1], bl: [0, 2], bc: [1, 2], br: [2, 2] };
-  const ui = Object.assign({ anchor: "bl", open: false }, GM_getValue("ui", {}));
-  const saveUi = () => GM_setValue("ui", { anchor: ui.anchor, open: ui.open });
+  // seule la position est retenue : le panneau démarre toujours fermé et ne s'ouvre qu'au clic sur la pastille
+  const ui = { anchor: GM_getValue("ui", {}).anchor || "bl", open: false };
+  const saveUi = () => GM_setValue("ui", { anchor: ui.anchor });
 
   const host = document.createElement("div");
   host.id = "gt-bubble";
@@ -335,7 +336,9 @@
     if (root.activeElement !== $(".repo")) $(".repo").value = repo();
   }
 
-  function toggle(open = !ui.open) { ui.open = open; panel.hidden = !open; saveUi(); place(); render(); }
+  function toggle(open = !ui.open) { ui.open = open; panel.hidden = !open; place(); render(); }
+  // un clic ailleurs sur la page referme le panneau
+  document.addEventListener("pointerdown", e => { if (ui.open && !e.composedPath().includes(host)) toggle(false); }, true);
 
   /* ancrage : 8 positions sur les bords, glisser-déposer comme dans PR Review Filter */
   function place() {

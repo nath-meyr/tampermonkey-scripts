@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PR Review Filter
 // @namespace    vertuoza
-// @version      4.4
+// @version      4.5
 // @description  Bulle flottante pour filtrer les fichiers d'une PR GitHub par catégories configurables et tout marquer comme vu
 // @match        https://github.com/*
 // @grant        none
@@ -69,6 +69,28 @@
 
   // ----- lecture de la page
   const clean = (s) => (s || '').replace(/[‎‏]/g, '').trim();
+  // Grosses PR : GitHub virtualise le diff, seuls les fichiers proches de l'écran sont dans le DOM.
+  // La liste complète vient de l'arbre des fichiers et du JSON embarqué par GitHub (diffSummaries).
+  const prBase = () => location.pathname.match(/^\/[^/]+\/[^/]+\/pull\/\d+/)?.[0] || '';
+  const summaries = (() => {
+    try {
+      const r = JSON.parse(document.querySelector('script[data-target="react-app.embeddedData"]')?.textContent || 'null')?.payload?.pullRequestsChangesRoute;
+      const url = r?.pullRequestUrl ? new URL(r.pullRequestUrl, location.origin).pathname : '';
+      return url === prBase() && Array.isArray(r.diffSummaries) ? r.diffSummaries : [];  // JSON d'une autre PR après navigation : ignoré
+    } catch { return []; }
+  })();
+  const viewedMap = new Map(summaries.map((x) => [x.path, !!x.markedAsViewed]));  // dernier état connu, mis à jour par le DOM
+  const treeLeaves = () => [...document.querySelectorAll('[role="treeitem"]')].filter((t) => !t.hasAttribute('aria-expanded') && t.id);
+  const files = () => {
+    const rendered = diffs();
+    rendered.forEach((d) => { if (d.viewBtn) viewedMap.set(d.path, d.viewed); });
+    const byPath = new Map(rendered.map((d) => [d.path, d]));
+    const paths = new Set([...treeLeaves().map((t) => t.id), ...summaries.map((x) => x.path), ...byPath.keys()]);
+    return [...paths].map((path) => ({ path, el: byPath.get(path)?.el, viewBtn: byPath.get(path)?.viewBtn, viewed: viewedMap.get(path) ?? false }));
+  };
+  // empreinte SHA-256 du chemin = attribut data-path-digest des lignes virtualisées
+  const digests = new Map();
+  const digest = async (p) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(p)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const diffs = () => [...document.querySelectorAll('div[id^="diff-"]')]
     .filter((e) => /^diff-[0-9a-f]{64}$/.test(e.id))
     .map((e) => ({
@@ -204,6 +226,8 @@
     background: C.bg, color: C.fg, border: `1px solid ${C.border}`, borderRadius: '16px', boxShadow: '0 24px 64px rgba(0,0,0,.35)', overflow: 'hidden' } });
   const overlay = h('div', { id: 'rf-modal', onclick: () => closeModal(), style: { position: 'fixed', inset: 0, zIndex: 2147483001, font: FONT,
     background: 'rgba(1,4,9,.55)', display: 'none', alignItems: 'center', justifyContent: 'center' } }, modalCard);
+  const hideCss = h('style');
+  document.head.append(hideCss);
   document.body.append(root, overlay, hints);
   place(st.anchor);
 
@@ -212,12 +236,35 @@
   const closeModal = () => { st.cats = st.cats.filter((c) => c.name.trim()); st.cats.forEach((c) => { c.subs = c.subs.filter((s) => s.name.trim()); }); save(); st.modal = false; overlay.style.display = 'none'; apply(); };
 
   // ----- "tout marquer comme vu"
-  const markViewed = async (files, value) => {
+  // Fichiers tous affichés : clic sur leurs cases « Viewed ». Sinon : même requête que GitHub pour chacun, puis rechargement,
+  // car GitHub ne met pas à jour les fichiers qu'il n'a pas encore affichés.
+  const review = (path, value) => fetch(`${prBase()}/file_review`, {
+    method: value ? 'POST' : 'DELETE', credentials: 'same-origin',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'GitHub-Verified-Fetch': 'true', 'X-Requested-With': 'XMLHttpRequest',
+      'X-Fetch-Nonce': document.querySelector('meta[name="fetch-nonce"]')?.content || '' },
+    body: JSON.stringify(value ? { path, viewed: 'viewed' } : { path, _method: 'delete' }),
+  }).then((r) => r.ok);
+  const markViewed = async (list, value) => {
+    const todo = list.filter((d) => d.viewed !== value);
+    if (!todo.length) return;
     st.busy = true; renderPanel();
-    for (const d of files) {
-      if (d.viewBtn && d.viewed !== value) { d.viewBtn.click(); await new Promise((r) => setTimeout(r, 120)); }
+    if (todo.every((d) => d.viewBtn?.isConnected)) {
+      for (const d of todo) { d.viewBtn.click(); viewedMap.set(d.path, value); await new Promise((r) => setTimeout(r, 120)); }
+      st.busy = false; setTimeout(apply, 300);
+      return;
     }
-    st.busy = false; setTimeout(apply, 300);
+    let done = 0, failed = 0;
+    const queue = [...todo];
+    const worker = async () => {
+      while (queue.length) {
+        const d = queue.shift();
+        if (!(await review(d.path, value).catch(() => false))) failed++;
+        pillLabel.textContent = `Marquage… ${++done}/${todo.length}`;
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    if (failed) alert(`PR Review Filter : ${failed} fichier${failed > 1 ? 's' : ''} sur ${todo.length} n'ont pas pu être marqués.`);
+    location.reload();
   };
 
   // ----- petit panneau : uniquement les catégories
@@ -366,15 +413,21 @@
     const fn = cat ? both(cat, sub) : null;
     const fns = st.cats.map((c) => ({ c, fn: compile(c.pattern) }));
     const colorOf = (p) => (st.highlight ? fns.find((x) => x.fn(p))?.c.color : null);
-    const all = diffs(); lastAll = all;
+    const all = files(); lastAll = all;
     let vis = 0;
+    const hidden = [];
     all.forEach((d) => {
-      const v = !fn || fn(d.path); if (v) vis++;
-      d.el.style.display = v ? '' : 'none';
-      paint(d.el, v ? colorOf(d.path) : null, false);
+      const v = !fn || fn(d.path); if (v) vis++; else hidden.push(d.path);
+      if (d.el) { d.el.style.display = v ? '' : 'none'; paint(d.el, v ? colorOf(d.path) : null, false); }
     });
+    // masquage en CSS : appliqué dès que GitHub affiche la ligne, et la liste virtualisée se resserre
+    const missing = hidden.filter((p) => !digests.has(p));
+    if (missing.length) Promise.all(missing.map(async (p) => digests.set(p, await digest(p)))).then(() => apply()).catch(() => {});
+    const sel = hidden.filter((p) => digests.has(p)).map((p) => `[data-path-digest="${digests.get(p)}"]`);
+    const cssText = sel.length ? `${sel.join(',')}{display:none!important}` : '';
+    if (hideCss.textContent !== cssText) hideCss.textContent = cssText;
     const items = [...document.querySelectorAll('[role="treeitem"]')];
-    items.filter((t) => !t.querySelector('[role="treeitem"]') && t.id.includes('/')).forEach((t) => {
+    items.filter((t) => !t.hasAttribute('aria-expanded') && t.id).forEach((t) => {
       const v = !fn || fn(t.id);
       t.style.display = v ? '' : 'none';
       paint(t, v ? colorOf(t.id) : null, true);
@@ -385,7 +438,7 @@
     });
     pillDot.replaceChildren(cat ? dot(cat.color, 8) : '');
     pillDot.style.display = cat ? 'flex' : 'none';
-    pillLabel.textContent = `${cat ? cat.name : 'Tous'}${sub ? ` › ${sub.name}` : ''} · ${vis}/${all.length}`;
+    if (!st.busy) pillLabel.textContent = `${cat ? cat.name : 'Tous'}${sub ? ` › ${sub.name}` : ''} · ${vis}/${all.length}`;
     renderPanel();
     applying = false;
   };
@@ -398,14 +451,14 @@
   apply();
 
   let t;
-  const inUi = (n) => root.contains(n) || overlay.contains(n) || hints.contains(n);
+  const inUi = (n) => root.contains(n) || overlay.contains(n) || hints.contains(n) || hideCss.contains(n);
   const obs = new MutationObserver((muts) => {
     if (applying || st.busy || muts.every((m) => inUi(m.target) || (m.type === 'attributes' && m.attributeName === 'style'))) return;
     clearTimeout(t); t = setTimeout(apply, 200);
   });
   obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-pressed'] });
 
-  window.__rf = { destroy: () => { obs.disconnect(); document.removeEventListener('keydown', onKey); root.remove(); overlay.remove(); hints.remove();
+  window.__rf = { destroy: () => { obs.disconnect(); document.removeEventListener('keydown', onKey); root.remove(); overlay.remove(); hints.remove(); hideCss.remove();
     document.querySelectorAll('[class*="diffEntry"], [role="treeitem"]').forEach((e) => { e.style.display = ''; if (e.dataset.rfPaint) { e.style.boxShadow = ''; delete e.dataset.rfPaint; } }); },
     apply, st, togglePanel, openModal };
   };

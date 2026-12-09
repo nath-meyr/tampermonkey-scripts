@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Tracking GitHub : temps passé sur les PR
 // @namespace    nath-meyr/github-tracking
-// @version      1.1.0
-// @description  Mesure le temps actif passé sur chaque PR (onglet visible + activité récente) et note les clics « Viewed » sur les fichiers. Envoi optionnel dans db/vues/ d'un repo GitHub à configurer.
+// @version      1.2.0
+// @description  Mesure le temps actif passé sur chaque PR (onglet visible + activité récente) et note les clics « Viewed » sur les fichiers. Une bulle affiche l'état et les réglages. Envoi optionnel dans db/vues/ d'un repo GitHub à configurer.
 // @match        https://github.com/*
 // @homepageURL  https://github.com/nath-meyr/tampermonkey-scripts/tree/main/github-tracking
 // @run-at       document-idle
@@ -22,10 +22,14 @@
     séparé entre « files » (Files changed), « commits » et « conv » (le reste de la PR) ;
   - chaque clic sur la case « Viewed » d'un fichier : heure, chemin du fichier, coché ou décoché.
 
-  Envoi (optionnel) : toutes les 30 minutes (et via le menu Tampermonkey « Envoyer maintenant »),
+  Une bulle (en bas à gauche, déplaçable) montre si la mesure tourne, le temps du jour sur la PR
+  affichée et sur toutes les PR, l'état de l'envoi ; son panneau règle le repo et le token.
+
+  Envoi (optionnel) : toutes les 30 minutes (et via « Envoyer maintenant » dans la bulle),
   dans db/vues/AAAA-MM-JJ.json du repo choisi, par l'API GitHub. Le repo (owner/nom) et un token
   « fine-grained » limité à ce seul repo, permission Contents en lecture et écriture, se règlent
-  via le menu Tampermonkey. Ils restent dans le stockage de Tampermonkey, jamais dans ce fichier.
+  dans la bulle. Ils restent dans le stockage de Tampermonkey, jamais dans ce fichier ; le token
+  n'est jamais réaffiché.
   Sans repo ni token, rien ne part : les données restent dans le navigateur (KEEP_DAYS derniers jours).
 
   Format d'un fichier du jour :
@@ -67,6 +71,16 @@
   };
   function day(q, d) { return q[d] || (q[d] = { m: {}, vf: [] }); }
 
+  // h = { "AAAA-MM-JJ": { t: { "clé|section": secondes }, v: { clé: clics Viewed } } } : totaux du jour pour la bulle,
+  // indépendants de l'envoi ; 7 jours gardés
+  const loadH = () => GM_getValue("h", {});
+  function bumpH(d, fn) {
+    const h = loadH(), x = h[d] || (h[d] = { t: {}, v: {} });
+    fn(x);
+    for (const k of Object.keys(h).sort().slice(0, -7)) delete h[k];
+    GM_setValue("h", h);
+  }
+
   /* ---------- temps actif ---------- */
   let lastInput = Date.now();
   const touch = () => { lastInput = Date.now(); };
@@ -81,6 +95,7 @@
     const now = new Date(), q = loadQ(), key = `${pr.k}|${pr.section}|${hm(now)}`, dd = day(q, ymd(now));
     dd.m[key] = Math.min(60, (dd.m[key] || 0) + TICK);
     saveQ(q);
+    bumpH(ymd(now), x => { const k = `${pr.k}|${pr.section}`; x.t[k] = (x.t[k] || 0) + TICK; });
   }
   setInterval(tick, TICK * 1000);
 
@@ -110,15 +125,18 @@
   }
   document.addEventListener("click", e => {
     const pr = currentPr();
-    if (!pr || !(e.target instanceof Element)) return;
+    if (!pr || !(e.target instanceof Element) || e.composedPath().includes(host)) return;
     const el = viewedControl(e.target);
     if (!el) return;
     const path = filePath(el), when = new Date();
     // l'état change après le clic : on le relit un peu plus tard
     setTimeout(() => {
       const q = loadQ();
-      day(q, ymd(when)).vf.push({ id: `${when.getTime()}-${Math.random().toString(36).slice(2, 7)}`, k: pr.k, t: hm(when), f: path, v: isOn(el) });
+      const on = isOn(el);
+      day(q, ymd(when)).vf.push({ id: `${when.getTime()}-${Math.random().toString(36).slice(2, 7)}`, k: pr.k, t: hm(when), f: path, v: on });
       saveQ(q);
+      if (on !== false) bumpH(ymd(when), x => { x.v[pr.k] = (x.v[pr.k] || 0) + 1; });
+      render();
     }, 400);
   }, true);
 
@@ -151,8 +169,10 @@
     throw new Error("conflit répété");
   }
   async function flush(manual) {
-    if (!repo() || !GM_getValue("token", "")) { if (manual) alert("Envoi désactivé : configure d'abord le repo et le token (menu Tampermonkey)."); return; }
-    if (Date.now() - GM_getValue("lock", 0) < 60000) { if (manual) alert("Un envoi est déjà en cours dans un autre onglet."); return; }
+    const say = (t, bad) => { if (manual) note(t, bad); };
+    if (!repo() || !GM_getValue("token", "")) { say("Envoi désactivé : renseigne le repo et le token ci-dessous.", true); return; }
+    if (Date.now() - GM_getValue("lock", 0) < 60000) { say("Un envoi est déjà en cours dans un autre onglet.", true); return; }
+    say("Envoi…");
     GM_setValue("lock", Date.now());
     const snap = loadQ(), days = Object.keys(snap).sort();
     try {
@@ -170,34 +190,221 @@
         }
       }
       GM_setValue("lastFlush", Date.now()); GM_setValue("lastError", "");
-      if (manual) alert("Envoyé.");
+      say("Envoyé.");
     } catch (err) {
       GM_setValue("lastError", `${new Date().toLocaleString()} : ${err.message}`);
-      if (manual) alert(`Envoi raté : ${err.message}`);
-    } finally { GM_setValue("lock", 0); }
+      say(`Envoi raté : ${err.message}`, true);
+    } finally { GM_setValue("lock", 0); render(); }
   }
   setInterval(() => { if (Date.now() - GM_getValue("lastFlush", 0) > FLUSH_MIN * 60000) flush(false); }, 60000);
 
-  /* ---------- menu Tampermonkey ---------- */
-  GM_registerMenuCommand("Configurer le repo", () => {
-    const r = prompt("Repo qui reçoit les données, sous la forme owner/nom (de préférence privé). Laisse vide pour désactiver l'envoi.", repo());
-    if (r === null) return;
-    const v = r.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$|\/$/g, "");
-    if (v && !/^[\w.-]+\/[\w.-]+$/.test(v)) { alert("Format attendu : owner/nom, par exemple moi/mes-donnees."); return; }
-    GM_setValue("repo", v); alert(v ? `Repo enregistré : ${v}.` : "Envoi désactivé.");
+  /* ---------- bulle ----------
+     Dans un shadow DOM : le CSS de GitHub ne la touche pas, et elle ne touche pas GitHub.
+     Les variables de couleur de GitHub traversent le shadow DOM : la bulle suit le thème clair ou sombre. */
+  const ANCHORS = { tl: [0, 0], tc: [1, 0], tr: [2, 0], ml: [0, 1], mr: [2, 1], bl: [0, 2], bc: [1, 2], br: [2, 2] };
+  const ui = Object.assign({ anchor: "bl", open: false }, GM_getValue("ui", {}));
+  const saveUi = () => GM_setValue("ui", { anchor: ui.anchor, open: ui.open });
+
+  const host = document.createElement("div");
+  host.id = "gt-bubble";
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `<style>
+    :host{all:initial}
+    *{box-sizing:border-box}
+    .w{position:fixed;z-index:2147482990;display:flex;flex-direction:column;gap:8px;font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--fgColor-default,#1f2328)}
+    .pill{all:unset;cursor:pointer;touch-action:none;display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;
+      background:var(--bgColor-default,#fff);border:1px solid var(--borderColor-default,#d1d9e0);box-shadow:0 4px 14px rgba(0,0,0,.18);
+      font:600 12.5px ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;white-space:nowrap;position:relative}
+    .pill:focus-visible{outline:2px solid var(--fgColor-accent,#0969da);outline-offset:2px}
+    .dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--fgColor-muted,#59636e)}
+    .dot.rec{background:var(--fgColor-success,#1a7f37);box-shadow:0 0 0 0 rgba(26,127,55,.5);animation:pulse 2s infinite}
+    @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(26,127,55,.45)}70%{box-shadow:0 0 0 6px rgba(26,127,55,0)}100%{box-shadow:0 0 0 0 rgba(26,127,55,0)}}
+    .warn{position:absolute;top:-3px;right:-3px;width:11px;height:11px;border-radius:50%;background:var(--bgColor-attention-emphasis,#bf8700);border:2px solid var(--bgColor-default,#fff)}
+    .warn.bad{background:var(--bgColor-danger-emphasis,#cf222e)}
+    .panel{width:320px;max-height:min(560px,calc(100vh - 90px));overflow:auto;padding:12px;border-radius:12px;background:var(--bgColor-default,#fff);
+      border:1px solid var(--borderColor-default,#d1d9e0);box-shadow:0 12px 32px rgba(0,0,0,.2);display:flex;flex-direction:column;gap:12px}
+    h4{margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--fgColor-muted,#59636e)}
+    .st{display:flex;align-items:center;gap:8px;font-weight:600}
+    .sub{color:var(--fgColor-muted,#59636e);font-size:12px;margin-top:2px}
+    .big{font:600 20px ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+    .kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12px}
+    .kv b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+    ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+    li{display:grid;grid-template-columns:52px 1fr;gap:8px;font-size:12px;align-items:baseline}
+    li b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;text-align:right}
+    li a{color:var(--fgColor-accent,#0969da);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    li a:hover{text-decoration:underline}
+    .sec{border-top:1px solid var(--borderColor-muted,#d1d9e0b3);padding-top:10px}
+    label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--fgColor-muted,#59636e);margin-bottom:6px}
+    input{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;padding:6px 8px;border-radius:6px;border:1px solid var(--borderColor-default,#d1d9e0);
+      background:var(--bgColor-default,#fff);color:var(--fgColor-default,#1f2328);outline:none;width:100%}
+    input:focus{border-color:var(--fgColor-accent,#0969da);box-shadow:0 0 0 2px rgba(9,105,218,.2)}
+    .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+    button.b{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:5px 10px;border-radius:6px;cursor:pointer;
+      border:1px solid var(--borderColor-default,#d1d9e0);background:var(--bgColor-muted,#f6f8fa);color:var(--fgColor-default,#1f2328)}
+    button.b:hover{background:var(--bgColor-neutral-muted,rgba(129,139,152,.2))}
+    button.p{background:var(--bgColor-success-emphasis,#1f883d);border-color:transparent;color:#fff}
+    button.p:hover{filter:brightness(1.08);background:var(--bgColor-success-emphasis,#1f883d)}
+    .msg{font-size:12px;min-height:16px}
+    .msg.bad{color:var(--fgColor-danger,#d1242f)} .msg.ok{color:var(--fgColor-success,#1a7f37)}
+    .hint{font-size:11.5px;color:var(--fgColor-muted,#59636e);line-height:1.4}
+    .hint a{color:var(--fgColor-accent,#0969da)}
+    .ghost{position:fixed;inset:0;pointer-events:none;z-index:2147482989}
+    .ghost i{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2px dashed var(--fgColor-accent,#0969da);background:rgba(9,105,218,.08)}
+    .ghost i.on{background:var(--fgColor-accent,#0969da)}
+  </style>
+  <div class="ghost" hidden></div>
+  <div class="w">
+    <div class="panel" hidden>
+      <div><div class="st"><span class="dot"></span><span class="stt"></span></div><div class="sub sts"></div></div>
+      <div class="pr"></div>
+      <div class="sec"><h4>Aujourd'hui, toutes les PR</h4><div class="today"></div></div>
+      <div class="sec"><h4>Envoi</h4><div class="kv sync"></div>
+        <div class="row" style="margin-top:8px"><button class="b send" type="button">Envoyer maintenant</button></div>
+        <div class="msg"></div></div>
+      <div class="sec"><h4>Réglages</h4>
+        <label>Repo qui reçoit les données (owner/nom, de préférence privé)<input class="repo" placeholder="moi/mes-donnees" spellcheck="false" autocomplete="off"></label>
+        <label>Token fine-grained : ce seul repo, Contents en lecture et écriture<input class="tok" type="password" spellcheck="false" autocomplete="off"></label>
+        <div class="row"><button class="b p save" type="button">Enregistrer</button><button class="b clear" type="button">Effacer le token</button><button class="b newtok" type="button">Créer un token</button></div>
+        <p class="hint">Vide = rien ne part : les mesures restent dans ce navigateur (${KEEP_DAYS} jours). Le token reste dans le stockage de Tampermonkey et n'est jamais réaffiché.</p>
+      </div>
+    </div>
+    <button class="pill" type="button" title="Tracking GitHub · cliquer pour ouvrir · glisser pour déplacer"><span class="dot"></span><span class="lbl"></span><span class="warn" hidden></span></button>
+  </div>`;
+  const $ = sel => root.querySelector(sel);
+  const w = $(".w"), pill = $(".pill"), panel = $(".panel"), ghost = $(".ghost");
+
+  // les raccourcis clavier de GitHub (g i, t, s…) écoutent le document : la frappe dans la bulle ne doit pas y arriver
+  for (const t of ["keydown", "keypress", "keyup"]) root.addEventListener(t, e => {
+    if (e.key === "Escape" && ui.open) { toggle(false); pill.focus(); }
+    e.stopPropagation();
   });
-  GM_registerMenuCommand("Configurer le token", () => {
-    const t = prompt(`Token GitHub fine-grained : seulement le repo ${repo() || "choisi"}, permission Contents en lecture et écriture. Laisse vide pour l'effacer.`, "");
-    if (t !== null) { GM_setValue("token", t.trim()); alert(t.trim() ? "Token enregistré." : "Token effacé."); }
+
+  const dur = sec => { const m = Math.round(sec / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)}`; };
+  const esc = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const SECN = { files: "fichiers", conv: "conversation", commits: "commits" };
+  let msgTimer;
+  function note(t, bad) {
+    const m = $(".msg"); clearTimeout(msgTimer);
+    m.textContent = t; m.className = `msg ${bad ? "bad" : t === "Envoyé." ? "ok" : ""}`;
+    if (!bad) msgTimer = setTimeout(() => { m.textContent = ""; }, 4000);
+  }
+
+  function state() {
+    const pr = currentPr();
+    if (!pr) return { cls: "", t: "Hors PR", s: "La mesure démarre sur une page de PR." };
+    if (document.visibilityState !== "visible" || !document.hasFocus()) return { cls: "", t: "En pause", s: "Onglet ou fenêtre en arrière-plan." };
+    if (Date.now() - lastInput > IDLE * 1000) return { cls: "", t: "En pause", s: `Aucune activité depuis plus de ${IDLE} s : bouge la souris ou défile pour reprendre.` };
+    return { cls: "rec", t: "Mesure en cours", s: `${SECN[pr.section]} de ${pr.k}` };
+  }
+  function todayH() { return loadH()[ymd(new Date())] || { t: {}, v: {} }; }
+  function byPr(x) {
+    const o = {};
+    for (const [key, sec] of Object.entries(x.t)) { const [k, sx] = key.split("|"); (o[k] = o[k] || { k, sec: 0, by: {} }).sec += sec; o[k].by[sx] = (o[k].by[sx] || 0) + sec; }
+    return o;
+  }
+  function render() {
+    if (!host.isConnected) return;
+    const st = state(), pr = currentPr(), x = todayH(), prs = byPr(x);
+    const total = Object.values(prs).reduce((a, p) => a + p.sec, 0);
+    const cur = pr && prs[pr.k];
+    const configured = !!(repo() && GM_getValue("token", "")), err = GM_getValue("lastError", "");
+    for (const d of root.querySelectorAll(".dot")) d.className = `dot ${st.cls}`;
+    $(".lbl").textContent = pr ? `${dur(cur ? cur.sec : 0)} sur cette PR` : `${dur(total)} aujourd'hui`;
+    const warn = $(".warn"); warn.hidden = configured && !err; warn.className = `warn ${err ? "bad" : ""}`;
+    pill.title = `Tracking GitHub · ${st.t}${err ? " · dernier envoi raté" : configured ? "" : " · envoi non configuré"} · cliquer pour ouvrir · glisser pour déplacer`;
+    if (!ui.open) return;
+    $(".stt").textContent = st.t; $(".sts").textContent = st.s;
+    $(".pr").innerHTML = pr ? `<h4>Cette PR aujourd'hui</h4><div class="big">${dur(cur ? cur.sec : 0)}</div>
+      <div class="sub">${cur ? ["files", "conv", "commits"].filter(s => cur.by[s]).map(s => `${SECN[s]} ${dur(cur.by[s])}`).join(" · ") : "rien encore"}${x.v[pr.k] ? ` · ${x.v[pr.k]} fichier${x.v[pr.k] > 1 ? "s" : ""} marqué${x.v[pr.k] > 1 ? "s" : ""} Viewed` : ""}</div>` : "";
+    $(".pr").hidden = !pr;
+    const list = Object.values(prs).sort((a, b) => b.sec - a.sec).slice(0, 6);
+    $(".today").innerHTML = `<div class="big">${dur(total)}</div><div class="sub" style="margin-bottom:6px">sur ${Object.keys(prs).length} PR</div>` +
+      (list.length ? `<ul>${list.map(p => { const [o, n] = p.k.split("#"); return `<li><b>${dur(p.sec)}</b><a href="https://github.com/${esc(o)}/pull/${esc(n)}" title="${esc(p.k)}">${esc(o.split("/")[1])} #${esc(n)}</a></li>`; }).join("")}</ul>` : "");
+    const q = loadQ(); let wait = 0, views = 0;
+    for (const d of Object.values(q)) { wait += Object.values(d.m).reduce((a, b) => a + b, 0); views += d.vf.length; }
+    const lf = GM_getValue("lastFlush", 0);
+    $(".sync").innerHTML = `<span>Vers</span><b>${configured ? esc(repo()) : repo() ? "token manquant" : "désactivé"}</b>` +
+      `<span>En attente</span><b>${dur(wait)}${views ? ` · ${views} Viewed` : ""}</b>` +
+      `<span>Dernier envoi</span><b>${lf ? new Date(lf).toLocaleString("fr-BE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais"}</b>` +
+      (err ? `<span style="color:var(--fgColor-danger,#d1242f)">Erreur</span><b style="color:var(--fgColor-danger,#d1242f);text-align:left;font-family:inherit;font-weight:400">${esc(err)}</b>` : "");
+    $(".send").disabled = !configured;
+    const tok = $(".tok");
+    tok.placeholder = GM_getValue("token", "") ? "configuré · colle un nouveau token pour le remplacer" : "github_pat_…";
+    if (root.activeElement !== $(".repo")) $(".repo").value = repo();
+  }
+
+  function toggle(open = !ui.open) { ui.open = open; panel.hidden = !open; saveUi(); place(); render(); }
+
+  /* ancrage : 8 positions sur les bords, glisser-déposer comme dans PR Review Filter */
+  function place() {
+    const [c, r] = ANCHORS[ui.anchor] || ANCHORS.bl, g = "16px";
+    Object.assign(w.style, { left: "auto", right: "auto", top: "auto", bottom: "auto", transform: "" });
+    if (c === 0) w.style.left = g; else if (c === 2) w.style.right = g; else { w.style.left = "50%"; w.style.transform = "translateX(-50%)"; }
+    if (r === 0) w.style.top = g; else if (r === 2) w.style.bottom = g; else { w.style.top = "50%"; w.style.transform = (w.style.transform + " translateY(-50%)").trim(); }
+    w.style.flexDirection = r === 0 ? "column-reverse" : "column";
+    w.style.alignItems = ["flex-start", "center", "flex-end"][c];
+  }
+  const nearest = (x, y) => {
+    let best = "bl", bd = Infinity;
+    for (const [k, [c, r]] of Object.entries(ANCHORS)) {
+      const d = ((x - c * innerWidth / 2) / innerWidth) ** 2 + ((y - r * innerHeight / 2) / innerHeight) ** 2;
+      if (d < bd) { bd = d; best = k; }
+    }
+    return best;
+  };
+  ghost.innerHTML = Object.entries(ANCHORS).map(([k, [c, r]]) => `<i data-k="${k}" style="left:${["28px", "50%", "calc(100% - 28px)"][c]};top:${["28px", "50%", "calc(100% - 28px)"][r]}"></i>`).join("");
+  let drag = null, dragged = false;
+  pill.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    const b = pill.getBoundingClientRect();
+    drag = { x: e.clientX, y: e.clientY, dx: e.clientX - b.left, dy: e.clientY - b.top, moving: false };
+    pill.setPointerCapture(e.pointerId);
   });
-  GM_registerMenuCommand("Envoyer maintenant", () => flush(true));
-  GM_registerMenuCommand("État", () => {
-    const q = loadQ();
-    let min = 0, views = 0;
-    for (const d of Object.values(q)) { min += Object.values(d.m).reduce((a, b) => a + b, 0) / 60; views += d.vf.length; }
-    const lf = GM_getValue("lastFlush", 0), le = GM_getValue("lastError", "");
-    alert(`En attente d'envoi : ${Math.round(min)} min actives, ${views} clics Viewed.\n` +
-      `Dernier envoi : ${lf ? new Date(lf).toLocaleString() : "jamais"}.\n` +
-      `Repo : ${repo() || "aucun (envoi désactivé)"}. Token : ${GM_getValue("token", "") ? "configuré" : "absent"}.` + (le ? `\nDernière erreur : ${le}` : ""));
+  pill.addEventListener("pointermove", e => {
+    if (!drag) return;
+    if (!drag.moving) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return; drag.moving = true; panel.hidden = true; ghost.hidden = false; }
+    Object.assign(w.style, { left: `${e.clientX - drag.dx}px`, top: `${e.clientY - drag.dy}px`, right: "auto", bottom: "auto", transform: "", flexDirection: "column", alignItems: "flex-start" });
+    const k = nearest(e.clientX, e.clientY);
+    for (const i of ghost.children) i.className = i.dataset.k === k ? "on" : "";
   });
+  const endDrag = e => {
+    if (!drag) return;
+    if (drag.moving) { dragged = true; ui.anchor = nearest(e.clientX, e.clientY); ghost.hidden = true; panel.hidden = !ui.open; saveUi(); }
+    drag = null; place();
+  };
+  pill.addEventListener("pointerup", endDrag);
+  pill.addEventListener("pointercancel", endDrag);
+  pill.addEventListener("click", () => { if (dragged) { dragged = false; return; } toggle(); });
+
+  $(".send").addEventListener("click", () => flush(true));
+  $(".save").addEventListener("click", () => {
+    const v = $(".repo").value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$|\/$/g, "");
+    if (v && !/^[\w.-]+\/[\w.-]+$/.test(v)) { note("Repo : format attendu owner/nom, par exemple moi/mes-donnees.", true); return; }
+    GM_setValue("repo", v);
+    const t = $(".tok").value.trim();
+    if (t) GM_setValue("token", t);
+    $(".tok").value = "";
+    note(v ? (t ? `Enregistré : ${v}, nouveau token.` : `Enregistré : ${v}.`) : "Repo vidé : envoi désactivé.");
+    render();
+  });
+  $(".clear").addEventListener("click", () => { GM_setValue("token", ""); $(".tok").value = ""; note("Token effacé : envoi désactivé."); render(); });
+  // ouvre le formulaire de GitHub pré-rempli au mieux (nom, description) ; le repo et la permission se choisissent là-bas
+  $(".newtok").addEventListener("click", () => {
+    const u = new URL("https://github.com/settings/personal-access-tokens/new");
+    u.searchParams.set("name", "Tampermonkey GitHub Tracking");
+    u.searchParams.set("description", `Script Tampermonkey github-tracking : écrit dans ${DIR}/ de ${repo() || "mon repo"}. Contents en lecture et écriture sur ce seul repo.`);
+    open(u.href, "_blank", "noopener");
+    note("Sur GitHub : « Only select repositories » → ton repo, puis Permissions → Contents → Read and write. Colle ensuite le token ici.");
+  });
+
+  // GitHub remplace parfois le <body> en naviguant : on raccroche la bulle s'il le faut
+  const mount = () => { if (!host.isConnected && document.body) { document.body.append(host); place(); panel.hidden = !ui.open; render(); } };
+  mount();
+  setInterval(() => { mount(); render(); }, 2000);
+  addEventListener("focus", render); addEventListener("blur", render);
+  document.addEventListener("visibilitychange", render);
+
+  // si la bulle a été poussée hors de vue ou qu'on veut la remettre en place
+  GM_registerMenuCommand("Remettre la bulle en bas à gauche", () => { ui.anchor = "bl"; saveUi(); place(); toggle(true); });
 })();

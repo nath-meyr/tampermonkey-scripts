@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Tracking GitHub : temps passé sur les PR
 // @namespace    nath-meyr/github-tracking
-// @version      1.0.1
-// @description  Mesure le temps actif passé sur chaque PR (onglet visible + activité récente) et note les clics « Viewed » sur les fichiers. Envoie le tout dans db/vues/ du repo github-tracking.
+// @version      1.1.0
+// @description  Mesure le temps actif passé sur chaque PR (onglet visible + activité récente) et note les clics « Viewed » sur les fichiers. Envoi optionnel dans db/vues/ d'un repo GitHub à configurer.
 // @match        https://github.com/*
 // @homepageURL  https://github.com/nath-meyr/tampermonkey-scripts/tree/main/github-tracking
 // @run-at       document-idle
@@ -22,10 +22,11 @@
     séparé entre « files » (Files changed), « commits » et « conv » (le reste de la PR) ;
   - chaque clic sur la case « Viewed » d'un fichier : heure, chemin du fichier, coché ou décoché.
 
-  Envoi : toutes les 30 minutes (et via le menu Tampermonkey « Envoyer maintenant »), dans
-  db/vues/AAAA-MM-JJ.json du repo REPO, par l'API GitHub. Il faut un token « fine-grained »
-  limité à ce seul repo, permission Contents en lecture et écriture. Le token se colle via le
-  menu Tampermonkey « Configurer le token » et reste dans le stockage de Tampermonkey.
+  Envoi (optionnel) : toutes les 30 minutes (et via le menu Tampermonkey « Envoyer maintenant »),
+  dans db/vues/AAAA-MM-JJ.json du repo choisi, par l'API GitHub. Le repo (owner/nom) et un token
+  « fine-grained » limité à ce seul repo, permission Contents en lecture et écriture, se règlent
+  via le menu Tampermonkey. Ils restent dans le stockage de Tampermonkey, jamais dans ce fichier.
+  Sans repo ni token, rien ne part : les données restent dans le navigateur (KEEP_DAYS derniers jours).
 
   Format d'un fichier du jour :
   { "v": 1,
@@ -36,7 +37,8 @@
 (function () {
   "use strict";
 
-  const REPO = "nath-meyr/github-tracking";   // repo qui reçoit les données
+  const repo = () => GM_getValue("repo", "");   // « owner/nom », réglé via le menu
+  const KEEP_DAYS = 30;                        // sans envoi, on garde au plus 30 jours dans le navigateur
   const DIR = "db/vues";                      // dossier des fichiers du jour
   const TICK = 5;                             // secondes entre deux mesures
   const IDLE = 60;                            // au-delà de 60 s sans activité, le temps ne compte plus
@@ -58,7 +60,11 @@
   /* ---------- file d'attente partagée entre les onglets ---------- */
   // q = { "AAAA-MM-JJ": { m: { "clé|section|HH:MM": secondes }, vf: [ ... ] } }
   const loadQ = () => GM_getValue("q", {});
-  const saveQ = q => GM_setValue("q", q);
+  const saveQ = q => {
+    const days = Object.keys(q).sort();
+    for (const d of days.slice(0, Math.max(0, days.length - KEEP_DAYS))) delete q[d];
+    GM_setValue("q", q);
+  };
   function day(q, d) { return q[d] || (q[d] = { m: {}, vf: [] }); }
 
   /* ---------- temps actif ---------- */
@@ -128,7 +134,7 @@
     }));
   }
   async function sendDay(d, part) {
-    const path = `/repos/${REPO}/contents/${DIR}/${d}.json`;
+    const path = `/repos/${repo()}/contents/${DIR}/${d}.json`;
     for (let attempt = 0; attempt < 3; attempt++) {
       const cur = await api("GET", path);
       if (cur.status !== 200 && cur.status !== 404) throw new Error(`lecture ${cur.status} ${cur.json && cur.json.message || ""}`);
@@ -145,7 +151,7 @@
     throw new Error("conflit répété");
   }
   async function flush(manual) {
-    if (!GM_getValue("token", "")) { if (manual) alert("Configure d'abord le token (menu Tampermonkey)."); return; }
+    if (!repo() || !GM_getValue("token", "")) { if (manual) alert("Envoi désactivé : configure d'abord le repo et le token (menu Tampermonkey)."); return; }
     if (Date.now() - GM_getValue("lock", 0) < 60000) { if (manual) alert("Un envoi est déjà en cours dans un autre onglet."); return; }
     GM_setValue("lock", Date.now());
     const snap = loadQ(), days = Object.keys(snap).sort();
@@ -173,8 +179,15 @@
   setInterval(() => { if (Date.now() - GM_getValue("lastFlush", 0) > FLUSH_MIN * 60000) flush(false); }, 60000);
 
   /* ---------- menu Tampermonkey ---------- */
+  GM_registerMenuCommand("Configurer le repo", () => {
+    const r = prompt("Repo qui reçoit les données, sous la forme owner/nom (de préférence privé). Laisse vide pour désactiver l'envoi.", repo());
+    if (r === null) return;
+    const v = r.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$|\/$/g, "");
+    if (v && !/^[\w.-]+\/[\w.-]+$/.test(v)) { alert("Format attendu : owner/nom, par exemple moi/mes-donnees."); return; }
+    GM_setValue("repo", v); alert(v ? `Repo enregistré : ${v}.` : "Envoi désactivé.");
+  });
   GM_registerMenuCommand("Configurer le token", () => {
-    const t = prompt(`Token GitHub fine-grained : seulement le repo ${REPO}, permission Contents en lecture et écriture. Laisse vide pour l'effacer.`, "");
+    const t = prompt(`Token GitHub fine-grained : seulement le repo ${repo() || "choisi"}, permission Contents en lecture et écriture. Laisse vide pour l'effacer.`, "");
     if (t !== null) { GM_setValue("token", t.trim()); alert(t.trim() ? "Token enregistré." : "Token effacé."); }
   });
   GM_registerMenuCommand("Envoyer maintenant", () => flush(true));
@@ -185,6 +198,6 @@
     const lf = GM_getValue("lastFlush", 0), le = GM_getValue("lastError", "");
     alert(`En attente d'envoi : ${Math.round(min)} min actives, ${views} clics Viewed.\n` +
       `Dernier envoi : ${lf ? new Date(lf).toLocaleString() : "jamais"}.\n` +
-      `Token : ${GM_getValue("token", "") ? "configuré" : "absent"}.` + (le ? `\nDernière erreur : ${le}` : ""));
+      `Repo : ${repo() || "aucun (envoi désactivé)"}. Token : ${GM_getValue("token", "") ? "configuré" : "absent"}.` + (le ? `\nDernière erreur : ${le}` : ""));
   });
 })();

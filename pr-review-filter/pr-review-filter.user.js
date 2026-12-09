@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PR Review Filter
 // @namespace    vertuoza
-// @version      4.5
+// @version      4.6
 // @description  Bulle flottante pour filtrer les fichiers d'une PR GitHub par catégories configurables et tout marquer comme vu
 // @match        https://github.com/*
 // @grant        none
@@ -152,11 +152,13 @@
     display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' } });
   const pillDot = h('span');
   const pillLabel = h('span');
+  const pillBadge = h('span', { style: { display: 'none', position: 'absolute', top: '-3px', right: '-3px', width: '12px', height: '12px', borderRadius: '50%',
+    background: 'var(--bgColor-attention-emphasis, #bf8700)', border: '2px solid var(--bgColor-default, #fff)' } });
   const pill = h('button', { type: 'button', title: 'Cliquer pour ouvrir · glisser pour déplacer', onclick: () => { if (dragged) { dragged = false; return; } togglePanel(); }, style: {
     touchAction: 'none',
     display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 16px', borderRadius: '999px', border: 'none',
     background: C.accent, color: '#fff', fontFamily: 'inherit', fontSize: '13px', fontWeight: 600, cursor: 'pointer',
-    boxShadow: '0 4px 16px rgba(0,0,0,.22)' } }, [svg(I.filter), pillDot, pillLabel]);
+    position: 'relative', boxShadow: '0 4px 16px rgba(0,0,0,.22)' } }, [svg(I.filter), pillDot, pillLabel, pillBadge]);
   const panelBody = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } });
   const panel = h('div', { style: { width: '340px', display: 'none', flexDirection: 'column', padding: '12px',
     background: C.bg, border: `1px solid ${C.border}`, borderRadius: '14px', boxShadow: '0 12px 32px rgba(0,0,0,.18)' } }, panelBody);
@@ -267,6 +269,33 @@
     location.reload();
   };
 
+  // ----- mise à jour : compare la version installée à celle du repo (Tampermonkey ne vérifie qu'une fois par jour)
+  const SCRIPT_URL = 'https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/pr-review-filter/pr-review-filter.user.js';
+  const UPDATE_KEY = 'rf-review-filter-update';
+  const installed = typeof GM_info !== 'undefined' ? GM_info.script?.version : null;
+  const newer = (a, b) => {  // a > b ?
+    const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+    return false;
+  };
+  const upd = (() => { try { return JSON.parse(localStorage.getItem(UPDATE_KEY)) || {}; } catch { return {}; } })();  // { checked, latest }
+  let updState = 'idle';  // idle | checking | uptodate | error
+  const updateAvailable = () => !!(installed && upd.latest && newer(upd.latest, installed));
+  const checkUpdate = async (manual) => {
+    if (!installed || updState === 'checking') return;
+    if (!manual && Date.now() - (upd.checked || 0) < 3600e3) return;  // au plus une fois par heure
+    updState = 'checking'; renderPanel();
+    try {
+      const txt = await (await fetch(`${SCRIPT_URL}?t=${Date.now()}`, { cache: 'no-store' })).text();
+      const v = txt.match(/@version\s+(\S+)/)?.[1];
+      if (!v) throw new Error('version introuvable');
+      Object.assign(upd, { checked: Date.now(), latest: v });
+      try { localStorage.setItem(UPDATE_KEY, JSON.stringify(upd)); } catch {}
+      updState = updateAvailable() ? 'idle' : 'uptodate';
+    } catch { updState = 'error'; }
+    apply();
+  };
+
   // ----- petit panneau : uniquement les catégories
   let lastAll = [];
   const renderPanel = () => {
@@ -327,7 +356,20 @@
     };
     const rows = [row('Tous les fichiers', null)];
     st.cats.forEach((c) => { rows.push(row(c.name || 'Sans nom', c)); if (c.name === st.active && c.subs.length) rows.push(chips(c)); });
-    panelBody.replaceChildren(header, h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', margin: '0 -4px' } }, rows));
+    const banner = !updateAvailable() ? null : h('a', { href: SCRIPT_URL, target: '_blank', rel: 'noopener',
+      title: 'Ouvre Tampermonkey pour installer la nouvelle version, puis rechargez la page',
+      style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', borderRadius: '8px', textDecoration: 'none',
+        background: 'var(--bgColor-attention-muted, #fff8c5)', color: C.fg, border: '1px solid var(--borderColor-attention-muted, #d4a72c66)', fontSize: '12px' } }, [
+      h('span', { textContent: '⬆️' }),
+      h('span', { style: { flex: 1 } }, [h('strong', { textContent: `Mise à jour ${upd.latest} disponible` }), ` (vous avez ${installed}). Cliquez ici pour l’installer, puis rechargez la page.`]),
+    ]);
+    const footer = !installed ? null : h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', paddingTop: '6px', borderTop: `1px solid ${C.border}`, fontSize: '11px', color: C.muted } }, [
+      h('span', { textContent: `v${installed}`, style: { flex: 1 } }),
+      h('span', { textContent: { checking: 'Vérification…', uptodate: 'À jour ✓', error: 'Vérification impossible' }[updState] || '' }),
+      h('button', { type: 'button', textContent: 'Vérifier les mises à jour', disabled: updState === 'checking', onclick: (e) => { e.stopPropagation(); checkUpdate(true); },
+        style: { border: 'none', background: 'transparent', color: C.accentFg, cursor: 'pointer', fontFamily: 'inherit', fontSize: '11px', padding: 0 } }),
+    ]);
+    panelBody.replaceChildren(...[banner, header, h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', margin: '0 -4px' } }, rows), footer].filter(Boolean));
   };
 
   // ----- modal centrée : réglages des catégories
@@ -438,6 +480,8 @@
     });
     pillDot.replaceChildren(cat ? dot(cat.color, 8) : '');
     pillDot.style.display = cat ? 'flex' : 'none';
+    pillBadge.style.display = updateAvailable() ? 'block' : 'none';
+    pill.title = updateAvailable() ? `Mise à jour ${upd.latest} disponible · cliquer pour ouvrir` : 'Cliquer pour ouvrir · glisser pour déplacer';
     if (!st.busy) pillLabel.textContent = `${cat ? cat.name : 'Tous'}${sub ? ` › ${sub.name}` : ''} · ${vis}/${all.length}`;
     renderPanel();
     applying = false;
@@ -449,6 +493,7 @@
   };
   document.addEventListener('keydown', onKey);
   apply();
+  checkUpdate(false);
 
   let t;
   const inUi = (n) => root.contains(n) || overlay.contains(n) || hints.contains(n) || hideCss.contains(n);

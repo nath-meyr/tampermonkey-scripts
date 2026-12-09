@@ -11,6 +11,7 @@ Bulle flottante sur l'onglet *Files changed* des pull requests GitHub, pour reli
 - **Filtre les fichiers par catégorie** : Code, Tests, Docs, Config. Le diff et l'arbre des fichiers n'affichent que la catégorie choisie.
 - **Sous-catégories** : sous une catégorie, des pastilles affinent le filtre (Code › UseCase, Mapper, Repository…). Un fichier est gardé s'il correspond à la catégorie **ET** à la sous-catégorie.
 - **Tout marquer vu** : un clic coche *Viewed* sur tous les fichiers du groupe affiché (ou les décoche). Sur une grosse PR, où GitHub n'affiche pas tous les fichiers d'un coup, les fichiers sont marqués directement auprès de GitHub puis la page se recharge.
+- **Mises à jour** : une fois par heure, la bulle compare sa version à celle du repo. Si une nouvelle version existe, une pastille orange apparaît sur la bulle et le panneau affiche « Mise à jour disponible » : cliquer dessus ouvre Tampermonkey pour l'installer, puis recharger la page. En bas du panneau, *Vérifier les mises à jour* lance la comparaison tout de suite.
 - **Grosses PR** : les compteurs et le filtre portent sur tous les fichiers de la PR, même ceux que GitHub n'a pas encore chargés.
 - **Couleurs** : chaque fichier est surligné de la couleur de sa catégorie (désactivable).
 - **Déplaçable** : glisser la bulle vers l'un des 8 bords ou coins de l'écran ; la position est mémorisée.
@@ -33,6 +34,7 @@ Plusieurs motifs se séparent par des virgules. Les réglages sont enregistrés 
 
 | Version | Changement |
 |---|---|
+| 4.6 | Alerte de mise à jour dans la bulle, bouton *Vérifier les mises à jour* |
 | 4.5 | Grosses PR : compte et filtre tous les fichiers malgré le chargement progressif de GitHub, « Tout marquer vu » marche sur les fichiers pas encore chargés |
 | 4.4 | Mises à jour servies par ce repo, dossier `pr-review-filter/` (avant : gist) |
 | 4.2 | Sous-catégories (filtre ET) |

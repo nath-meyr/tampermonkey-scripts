@@ -11,25 +11,26 @@ Mesure le temps passé sur chaque pull request GitHub et note les fichiers marqu
 
 Rien d'autre n'est enregistré : ni le contenu des pages, ni les autres sites.
 
+## La bulle
+
+Une petite bulle en bas à gauche de github.com affiche le temps du jour sur la PR ouverte, ou le total du jour ailleurs. Le point est vert quand la mesure tourne, gris en pause. Une pastille orange signale que l'envoi n'est pas configuré ; une rouge, que le dernier envoi a échoué.
+
+Un clic ouvre le panneau : état de la mesure, temps du jour sur cette PR (fichiers, conversation, commits, fichiers marqués *Viewed*), les PR du jour, l'envoi (repo, en attente, dernier envoi, erreur) et les réglages. Glisser la bulle la range sur un des 8 bords ou coins de l'écran ; si elle se perd, le menu Tampermonkey **Remettre la bulle en bas à gauche** la ramène.
+
 ## Configurer l'envoi (optionnel)
 
 Sans configuration, rien ne part : les mesures restent dans Tampermonkey (30 derniers jours).
 
 1. Choisir un repo qui reçoit les données, de préférence **privé**.
-2. Créer un token *fine-grained* sur [github.com/settings/personal-access-tokens/new](https://github.com/settings/personal-access-tokens/new) :
-   - accès à **ce seul repo** ;
-   - permission **Contents → Read and write**, rien d'autre.
-3. Sur une page github.com, menu Tampermonkey :
-   - **Configurer le repo** : `owner/nom` ;
-   - **Configurer le token** : coller le token.
+2. Dans la bulle, section **Réglages** : écrire le repo (`owner/nom`), puis **Enregistrer**.
+3. **Créer un token** ouvre le formulaire de GitHub prérempli : nom, description, propriétaire, 90 jours, **Contents → Read and write**. GitHub coche **All repositories** par défaut : choisir **Only select repositories** et ce seul repo, puis **Generate token**.
+4. Coller le token dans la bulle, puis **Enregistrer**. **Envoyer maintenant** vérifie que tout marche.
 
-Le repo et le token restent dans le stockage de Tampermonkey, jamais dans le script.
-
-Le menu Tampermonkey propose aussi **Envoyer maintenant** et **État** (minutes en attente, dernier envoi, dernière erreur).
+Le repo et le token restent dans le stockage de Tampermonkey, jamais dans le script. Le token n'est jamais réaffiché ; **Effacer le token** coupe l'envoi.
 
 ## Où vont les données
 
-Une fois l'envoi configuré : toutes les 30 minutes, dans `db/vues/AAAA-MM-JJ.json` du repo, par l'API GitHub. Ce qui n'est pas encore parti reste en attente dans Tampermonkey et repart au prochain envoi.
+Une fois l'envoi configuré : toutes les 30 minutes (ou tout de suite avec **Envoyer maintenant**), dans `db/vues/AAAA-MM-JJ.json` du repo, par l'API GitHub. Ce qui n'est pas encore parti reste en attente dans Tampermonkey et repart au prochain envoi.
 
 ```json
 { "v": 1,
@@ -43,6 +44,7 @@ Une fois l'envoi configuré : toutes les 30 minutes, dans `db/vues/AAAA-MM-JJ.js
 
 | Version | Changement |
 |---|---|
+| 1.2.0 | Bulle d'état et de réglages sur github.com à la place des entrées du menu Tampermonkey ; bouton qui ouvre le formulaire de token prérempli |
 | 1.1.0 | Repo de destination configurable via le menu ; envoi désactivé tant qu'il n'est pas réglé |
 | 1.0.1 | Mises à jour servies par ce repo, dossier `github-tracking/` (avant : gist) |
 | 1.0.0 | Temps actif par PR, clics *Viewed*, envoi dans un repo GitHub |

@@ -243,6 +243,7 @@
     button.b{font:600 12px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:5px 10px;border-radius:6px;cursor:pointer;
       border:1px solid var(--borderColor-default,#d1d9e0);background:var(--bgColor-muted,#f6f8fa);color:var(--fgColor-default,#1f2328)}
     button.b:hover{background:var(--bgColor-neutral-muted,rgba(129,139,152,.2))}
+    button.b:disabled{opacity:.5;cursor:not-allowed}
     button.p{background:var(--bgColor-success-emphasis,#1f883d);border-color:transparent;color:#fff}
     button.p:hover{filter:brightness(1.08);background:var(--bgColor-success-emphasis,#1f883d)}
     .msg{font-size:12px;min-height:16px}
@@ -389,13 +390,17 @@
     render();
   });
   $(".clear").addEventListener("click", () => { GM_setValue("token", ""); $(".tok").value = ""; note("Token effacé : envoi désactivé."); render(); });
-  // ouvre le formulaire de GitHub pré-rempli au mieux (nom, description) ; le repo et la permission se choisissent là-bas
+  // ouvre le formulaire de GitHub prérempli : nom, description, propriétaire, 90 jours, Contents en lecture et écriture.
+  // GitHub coche « All repositories » par défaut et ne permet pas de choisir le repo dans l'URL : il faut le faire à la main.
   $(".newtok").addEventListener("click", () => {
     const u = new URL("https://github.com/settings/personal-access-tokens/new");
     u.searchParams.set("name", "Tampermonkey GitHub Tracking");
     u.searchParams.set("description", `Script Tampermonkey github-tracking : écrit dans ${DIR}/ de ${repo() || "mon repo"}. Contents en lecture et écriture sur ce seul repo.`);
+    if (repo()) u.searchParams.set("target_name", repo().split("/")[0]);
+    u.searchParams.set("expires_in", "90");
+    u.searchParams.set("contents", "write");
     open(u.href, "_blank", "noopener");
-    note("Sur GitHub : « Only select repositories » → ton repo, puis Permissions → Contents → Read and write. Colle ensuite le token ici.");
+    note(`Sur GitHub, GitHub coche « All repositories » : choisis « Only select repositories » → ${repo() || "ton repo"}. Le reste est prérempli. Colle ensuite le token ici.`, true);
   });
 
   // GitHub remplace parfois le <body> en naviguant : on raccroche la bulle s'il le faut

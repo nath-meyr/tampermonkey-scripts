@@ -49,6 +49,7 @@ Une fois l'envoi configuré : toutes les 30 minutes (ou tout de suite avec **Env
 
 | Version | Changement |
 |---|---|
+| 2026.12.1 | Numérotation par date (`AAAA.MM.N`) au lieu de 1.3.0. Aucun changement de fonctionnement |
 | 1.3.0 | Option : mesure aussi les pages de PRD (`/prd/<uuid>`) d'un site ajouté dans les *User matches* (avant/après, spec, plan, reste du dossier, avec numéro et titre). Le panneau de la bulle est vraiment caché tant qu'on ne clique pas sur la pastille ; un clic ailleurs ou Échap le referme |
 | 1.2.0 | Bulle d'état et de réglages sur github.com à la place des entrées du menu Tampermonkey ; bouton qui ouvre le formulaire de token prérempli |
 | 1.1.0 | Repo de destination configurable via le menu ; envoi désactivé tant qu'il n'est pas réglé |

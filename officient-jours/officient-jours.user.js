@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Officient
 // @namespace    http://tampermonkey.net/
-// @version      1.1
+// @version      2026.12.1
 // @description  Affiche les congés Officient en jours : budget, page équipe, et solde après la demande en cours
 // @author       Nathan
 // @match        https://selfservice.officient.io/*

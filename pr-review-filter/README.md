@@ -36,6 +36,7 @@ Plusieurs motifs se séparent par des virgules. Le bouton *Propres à ce repo* e
 
 | Version | Changement |
 |---|---|
+| 2026.12.1 | Numérotation par date (`AAAA.MM.N`) au lieu de 4.7. Aucun changement de fonctionnement |
 | 4.7 | Catégories propres à un repo, une ligne par sous-catégorie avec son « Tout marquer vu », couleur de sous-catégorie (deux bandes), filtre élargi quand il ne garde aucun fichier |
 | 4.6 | Alerte de mise à jour dans la bulle, bouton *Vérifier les mises à jour* |
 | 4.5 | Grosses PR : compte et filtre tous les fichiers malgré le chargement progressif de GitHub, « Tout marquer vu » marche sur les fichiers pas encore chargés |

@@ -21,4 +21,4 @@ Les mises à jour arrivent toutes seules (ou tout de suite via Tampermonkey → 
 
 Les suggestions et PR sont les bienvenues. `main` est protégée : toute modification passe par une pull request relue.
 
-Pense à **incrémenter `@version`** dans l'en-tête du script : sans nouvelle version, Tampermonkey ne propose pas la mise à jour.
+Pense à **incrémenter `@version`** dans l'en-tête du script : sans nouvelle version, Tampermonkey ne propose pas la mise à jour. Les versions suivent la date, `AAAA.MM.N` : année, mois, puis numéro de la publication dans le mois (`2026.12.1`, `2026.12.2`, puis `2027.1.1` en janvier).

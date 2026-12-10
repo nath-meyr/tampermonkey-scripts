@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PR Review Filter
 // @namespace    vertuoza
-// @version      4.7
+// @version      2026.12.1
 // @description  Bulle flottante pour filtrer les fichiers d'une PR GitHub par catégories configurables et tout marquer comme vu
 // @match        https://github.com/*
 // @grant        none

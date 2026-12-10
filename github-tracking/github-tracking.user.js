@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Tracking GitHub : temps passé sur les PR
 // @namespace    nath-meyr/github-tracking
-// @version      1.3.0
+// @version      2026.12.1
 // @description  Mesure le temps actif passé sur chaque PR GitHub et, en option, chaque PRD d'un outil de PRD (onglet visible + activité récente) et note les clics « Viewed » sur les fichiers. Une bulle affiche l'état et les réglages. Envoi optionnel dans db/vues/ d'un repo GitHub à configurer.
 // @match        https://github.com/*
 // @homepageURL  https://github.com/nath-meyr/tampermonkey-scripts/tree/main/github-tracking

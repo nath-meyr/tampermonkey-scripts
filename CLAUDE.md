@@ -17,6 +17,7 @@ Add a row for the tool in the root README's table. When a change adds, removes o
 ## Changing a script
 
 - Always bump `@version` in the header. Tampermonkey only updates when the version is higher.
+- Versions follow the calendar: `YYYY.MM.N`, where `N` counts the releases of that script in that month, starting at 1 (`2026.12.1`, `2026.12.2`, then `2027.1.1` in January). No leading zero on the month. Each script counts on its own. Never go back to a lower number: installs would stop updating.
 - Keep `@updateURL` and `@downloadURL` on `https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/<tool>/<tool>.user.js`.
 - Add a row to the tool's version history in its README.
 - Check syntax with `node --check <file>` before committing.

@@ -26,6 +26,7 @@ Pas de capture d'écran : la page n'est accessible qu'une fois connecté et affi
 
 | Version | Changement |
 |---|---|
+| 2026.12.1 | Numérotation par date (`AAAA.MM.N`) au lieu de 1.1. Aucun changement de fonctionnement |
 | 1.1 | Solde après la demande dans le formulaire, jours sur la page d'un membre de l'équipe et dans la liste des types du formulaire. Affichage par attribut + CSS au lieu d'un élément ajouté, pour qu'il ne disparaisse pas quand la page se redessine |
 | 1.0 | Arrive dans ce repo. Corrige `NaN jour(s)` (Officient écrit maintenant « Restant » avec une majuscule), repère les durées par leur texte au lieu de sélecteurs CSS fragiles, ne réécrit plus le texte d'Officient, ne tourne plus toutes les 100 ms, gère les soldes négatifs et les durées sans heures, arrondit à 2 décimales |
 | 0.3 | Version d'origine, installée à la main |

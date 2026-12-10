@@ -1,0 +1,62 @@
+{
+  "tool": "pr-review-filter",
+  "releases": [
+    {
+      "version": "2026.12.1",
+      "date": "2026-12-10",
+      "changes": [
+        "Numérotation par date (`AAAA.MM.N`) au lieu de 4.7",
+        "Aucun changement de fonctionnement"
+      ]
+    },
+    {
+      "version": "4.7",
+      "date": "2026-12-10",
+      "changes": [
+        "Catégories propres à un repo, une ligne par sous-catégorie avec son « Tout marquer vu », couleur de sous-catégorie (deux bandes), filtre élargi quand il ne garde aucun fichier"
+      ]
+    },
+    {
+      "version": "4.6",
+      "date": "2026-12-09",
+      "changes": [
+        "Alerte de mise à jour dans la bulle, bouton *Vérifier les mises à jour*"
+      ]
+    },
+    {
+      "version": "4.5",
+      "date": "2026-12-09",
+      "changes": [
+        "Grosses PR : compte et filtre tous les fichiers malgré le chargement progressif de GitHub, « Tout marquer vu » marche sur les fichiers pas encore chargés"
+      ]
+    },
+    {
+      "version": "4.4",
+      "date": "2026-12-09",
+      "changes": [
+        "Mises à jour servies par ce repo, dossier `pr-review-filter/` (avant : gist)"
+      ]
+    },
+    {
+      "version": "4.2",
+      "date": null,
+      "changes": [
+        "Sous-catégories (filtre ET)"
+      ]
+    },
+    {
+      "version": "4.1",
+      "date": null,
+      "changes": [
+        "Bulle déplaçable sur 8 positions"
+      ]
+    },
+    {
+      "version": "4.0",
+      "date": null,
+      "changes": [
+        "Catégories configurables, tout marquer vu"
+      ]
+    }
+  ]
+}

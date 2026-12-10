@@ -10,7 +10,7 @@ Every tool's README says, in French, for the colleagues who install it:
 - **How to use it**: where the UI appears and what each control does.
 - **How to configure it**, if it has settings, and where they are stored.
 - **A screenshot** (`<tool>/screenshot.png`) of the tool at work, taken on a public page: the repo is public, so never capture a private repository, a name or an avatar.
-- **Version history**: one row per `@version`.
+- **Version history**: one row per `@version`, mirrored in `<tool>/CHANGELOG.json`.
 
 Add a row for the tool in the root README's table. When a change adds, removes or changes a feature, update the README in the same commit, and retake the screenshot if the UI changed.
 
@@ -19,9 +19,19 @@ Add a row for the tool in the root README's table. When a change adds, removes o
 - Always bump `@version` in the header. Tampermonkey only updates when the version is higher.
 - Versions follow the calendar: `YYYY.MM.N`, where `N` counts the releases of that script in that month, starting at 1 (`2026.12.1`, `2026.12.2`, then `2027.1.1` in January). No leading zero on the month. Each script counts on its own. Never go back to a lower number: installs would stop updating.
 - Keep `@updateURL` and `@downloadURL` on `https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/<tool>/<tool>.user.js`.
-- Add a row to the tool's version history in its README.
+- Add a row to the tool's version history in its README, and the same release at the top of `<tool>/CHANGELOG.json`.
 - Check syntax with `node --check <file>` before committing.
 - UI text in the scripts is French. Build DOM with the local `h()` helper, never `innerHTML` (GitHub's CSP and Trusted Types).
+
+## Changelog
+
+Each tool has `<tool>/CHANGELOG.json`, newest release first, so a script can one day fetch it from `https://raw.githubusercontent.com/nath-meyr/tampermonkey-scripts/main/<tool>/CHANGELOG.json` and show what changed since the installed version:
+
+```json
+{ "tool": "<tool>", "releases": [ { "version": "2026.12.2", "date": "2026-12-14", "changes": ["Phrase courte en français, pour les utilisateurs"] } ] }
+```
+
+`version` matches `@version` exactly. `date` is the release day (`YYYY-MM-DD`), `null` only for old releases whose date is unknown. Write `changes` for the colleagues who use the tool, one change per item, without internal details. Keep it valid JSON.
 
 ## Moving a script
 

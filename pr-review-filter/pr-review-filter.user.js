@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PR Review Filter
 // @namespace    vertuoza
-// @version      4.6
+// @version      4.7
 // @description  Bulle flottante pour filtrer les fichiers d'une PR GitHub par catégories configurables et tout marquer comme vu
 // @match        https://github.com/*
 // @grant        none
@@ -21,7 +21,9 @@
   const KEY = 'rf-review-filter-v4';
   const PALETTE = ['#4493f8', '#3fb950', '#a371f7', '#f0883e', '#db61a2', '#d29922', '#f85149', '#8b949e'];
   // Une sous-catégorie filtre DANS sa catégorie : fichier retenu = motif catégorie ET motif sous-catégorie
-  const CODE_SUBS = [{ name: 'UseCase', pattern: 'usecase' }, { name: 'Mapper', pattern: 'mapper' }, { name: 'Repository', pattern: 'repository' }];
+  const SUB_PALETTE = ['#db61a2', '#d29922', '#f85149', '#3fb950', '#a371f7', '#4493f8', '#f0883e', '#8b949e'];
+  const CODE_SUBS = [{ name: 'UseCase', pattern: 'usecase', color: SUB_PALETTE[0] }, { name: 'Mapper', pattern: 'mapper', color: SUB_PALETTE[1] },
+    { name: 'Repository', pattern: 'repository', color: SUB_PALETTE[2] }];
   const DEFAULT_CATS = [
     { name: 'Code', pattern: '!*.spec.*, !*Spec.*, !*Test.php, !*.test.*, !tests/, !*.md', color: PALETTE[0], subs: CODE_SUBS },
     { name: 'Tests', pattern: '*.spec.*, *Spec.*, *Test.php, *.test.*, tests/', color: PALETTE[1], subs: [] },
@@ -33,16 +35,35 @@
   try { saved = JSON.parse(localStorage.getItem(KEY)) || JSON.parse(localStorage.getItem('rf-review-filter-v3')) || {}; } catch {}
   // migration ≤ 4.1 (aucune catégorie n'a encore de "subs") : on ajoute les sous-catégories par défaut à "Code"
   const preSubs = Array.isArray(saved.cats) && saved.cats.every((c) => !('subs' in c));
+  const norm = (cats) => cats.map((c, i) => ({ ...c, color: c.color || PALETTE[i % PALETTE.length],
+    subs: (Array.isArray(c.subs) ? c.subs : preSubs && c.name === 'Code' ? CODE_SUBS.map((s) => ({ ...s })) : [])
+      .map((s, j) => ({ ...s, color: s.color || SUB_PALETTE[j % SUB_PALETTE.length] })) }));
+  // catégories communes à tous les repos, et jeux propres à certains repos ("owner/repo" -> catégories)
+  const REPO = location.pathname.split('/').slice(1, 3).join('/');
+  const globalCats = norm(Array.isArray(saved.cats) ? saved.cats : cloneCats(DEFAULT_CATS));
+  const repoCats = {};
+  Object.entries(saved.repoCats || {}).forEach(([k, v]) => { if (Array.isArray(v)) repoCats[k] = norm(v); });
   const st = {
-    cats: (Array.isArray(saved.cats) ? saved.cats : cloneCats(DEFAULT_CATS)).map((c, i) => ({ ...c, color: c.color || PALETTE[i % PALETTE.length],
-      subs: Array.isArray(c.subs) ? c.subs : preSubs && c.name === 'Code' ? CODE_SUBS.map((s) => ({ ...s })) : [] })),
+    global: globalCats, repoCats,
+    cats: repoCats[REPO] || globalCats,  // jeu utilisé sur ce repo
     active: saved.active ?? null,        // null = Tous les fichiers
     sub: saved.sub ?? null,              // null = toute la catégorie active
     highlight: saved.highlight ?? true,  // surligner chaque fichier avec la couleur de sa catégorie
     anchor: saved.anchor ?? 'br',        // tl tc tr ml mr bl bc br : position de la bulle sur les bords
     open: false, modal: false, busy: false,
   };
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ cats: st.cats, active: st.active, sub: st.sub, highlight: st.highlight, anchor: st.anchor })); } catch {} };
+  const ownCats = () => !!st.repoCats[REPO];
+  const save = () => {
+    if (ownCats()) st.repoCats[REPO] = st.cats; else st.global = st.cats;  // st.cats peut avoir été remplacé (nettoyage, réinitialisation)
+    try { localStorage.setItem(KEY, JSON.stringify({ cats: st.global, repoCats: st.repoCats, active: st.active, sub: st.sub, highlight: st.highlight, anchor: st.anchor })); } catch {}
+  };
+  // passer ce repo sur ses propres catégories (copie des communes) ou revenir aux catégories communes
+  const setOwnCats = (on) => {
+    if (on === ownCats()) return;
+    if (on) { st.repoCats[REPO] = cloneCats(st.cats); st.cats = st.repoCats[REPO]; }
+    else { delete st.repoCats[REPO]; st.cats = st.global; }
+    save();
+  };
 
   // ----- motifs : "a, b, !c" ; * joker ; /regex/ ; sans * ni / => "contient"
   const toTest = (raw) => {
@@ -65,6 +86,8 @@
   };
   const activeCat = () => st.cats.find((c) => c.name === st.active) || null;
   const activeSub = (cat) => (cat && st.sub != null ? cat.subs.find((s) => s.name === st.sub) || null : null);
+  // filtre réellement appliqué sur cette PR : si le filtre choisi ne garde aucun fichier, on l'élargit (sans changer le choix enregistré)
+  let eff = { cat: null, sub: null, note: '' };
   const both = (cat, sub) => { const a = compile(cat.pattern); if (!sub) return a; const b = compile(sub.pattern); return (p) => a(p) && b(p); };
 
   // ----- lecture de la page
@@ -301,61 +324,61 @@
   const renderPanel = () => {
     const all = lastAll;
     const header = h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '0 2px 2px' } }, [
-      h('strong', { textContent: 'Catégories', style: { flex: 1, fontSize: '14px' } }),
+      h('div', { style: { flex: 1, minWidth: 0 } }, [
+        h('strong', { textContent: 'Catégories', style: { fontSize: '14px' } }),
+        h('div', { textContent: ownCats() ? `Propres à ${REPO}` : 'Communes à tous les repos', title: 'Modifiable dans ⚙️',
+          style: { fontSize: '11px', color: C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }),
+      ]),
       toggleSwitch(st.highlight, (v) => { st.highlight = v; save(); apply(); }, 'Couleurs'),
       iconBtn(I.gear, 'Configurer les catégories', openModal),
     ]);
-    const row = (label, cat) => {
-      const on = (cat?.name ?? null) === st.active;
-      const sub = on ? activeSub(cat) : null;  // catégorie active + sous-catégorie choisie : compteurs et bouton portent sur l'intersection
+    // une ligne par catégorie ; sous la catégorie choisie, une ligne par sous-catégorie, chacune avec ses compteurs et son « Tout marquer vu »
+    const row = (label, cat, sub = null) => {
+      const isSub = !!sub;
+      const on = isSub ? sub === eff.sub : cat === eff.cat && !eff.sub;  // sélection exacte
+      const parent = !isSub && cat && cat === eff.cat && !!eff.sub;       // catégorie dont une sous-catégorie est choisie
       const fn = cat ? both(cat, sub) : null;
       const files = fn ? all.filter((d) => fn(d.path)) : all;
       const seen = files.filter((d) => d.viewed).length;
       const allSeen = files.length > 0 && seen === files.length;
-      const empty = files.length === 0 && !sub;
+      const empty = files.length === 0;
+      const select = () => {
+        if (empty) return;
+        if (isSub) { st.active = cat.name; st.sub = on ? null : sub.name; }  // re-cliquer une sous-catégorie revient à toute la catégorie
+        else { st.active = cat?.name ?? null; st.sub = null; }
+        save(); apply();
+      };
       const r = h('div', {
-        onclick: () => { if (empty) return; if (!on) st.sub = null; st.active = cat?.name ?? null; save(); apply(); },
+        onclick: select,
         onmouseenter: () => { if (!on && !empty) r.style.background = C.hover; },
         onmouseleave: () => { if (!on) r.style.background = 'transparent'; },
-        style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 8px 8px 10px', borderRadius: '8px',
+        title: isSub ? `${cat.name} ET ${sub.pattern}` : '',
+        style: { display: 'flex', alignItems: 'center', gap: '10px', borderRadius: '8px',
+          padding: isSub ? '5px 8px 5px 28px' : '8px 8px 8px 10px',
           cursor: empty ? 'default' : 'pointer', opacity: empty ? 0.4 : 1, background: on ? C.accentMuted : 'transparent' } }, [
-        cat ? dot(cat.color) : h('span', { style: { width: '10px', height: '10px', borderRadius: '50%', flex: 'none',
-          background: `conic-gradient(${st.cats.map((c, i) => `${c.color} ${(i / st.cats.length) * 100}% ${((i + 1) / st.cats.length) * 100}%`).join(',') || C.muted})` } }),
+        isSub ? dot(sub.color, 8)
+          : cat ? dot(cat.color) : h('span', { style: { width: '10px', height: '10px', borderRadius: '50%', flex: 'none',
+            background: `conic-gradient(${st.cats.map((c, i) => `${c.color} ${(i / st.cats.length) * 100}% ${((i + 1) / st.cats.length) * 100}%`).join(',') || C.muted})` } }),
         h('div', { style: { flex: 1, minWidth: 0 } }, [
-          h('div', { textContent: label, style: { fontWeight: on ? 600 : 500 } }),
-          h('div', { textContent: `${sub ? `${sub.name} · ` : ''}${files.length} fichier${files.length > 1 ? 's' : ''} · ${seen} vu${seen > 1 ? 's' : ''}`, style: { fontSize: '11px', color: C.muted } }),
+          h('div', { textContent: label, style: { fontWeight: on || parent ? 600 : 500, fontSize: isSub ? '12px' : '13px' } }),
+          h('div', { textContent: `${files.length} fichier${files.length > 1 ? 's' : ''} · ${seen} vu${seen > 1 ? 's' : ''}`, style: { fontSize: '11px', color: C.muted } }),
         ]),
-        files.length === 0 ? null : h('button', { type: 'button', disabled: st.busy,
+        empty ? null : h('button', { type: 'button', disabled: st.busy,
           title: allSeen ? 'Tout repasser en non vu' : 'Marquer tous ces fichiers comme vus',
           onclick: (e) => { e.stopPropagation(); markViewed(files, !allSeen); },
-          style: { display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px', cursor: st.busy ? 'wait' : 'pointer',
-            fontFamily: 'inherit', fontSize: '12px', fontWeight: 500, whiteSpace: 'nowrap',
+          style: { display: 'flex', alignItems: 'center', gap: '4px', padding: isSub ? '3px 8px' : '4px 10px', borderRadius: '6px', cursor: st.busy ? 'wait' : 'pointer',
+            fontFamily: 'inherit', fontSize: isSub ? '11px' : '12px', fontWeight: 500, whiteSpace: 'nowrap',
             border: `1px solid ${allSeen ? 'transparent' : C.border}`, background: allSeen ? 'transparent' : C.bg, color: allSeen ? C.success : C.fg } },
           allSeen ? [svg(I.check, 14), 'Tout vu'] : ['Tout marquer vu']),
       ]);
       return r;
     };
-    // pastilles de sous-catégories, affichées sous la catégorie active
-    const chips = (cat) => {
-      const base = compile(cat.pattern);
-      const inCat = all.filter((d) => base(d.path));
-      const chip = (label, sub) => {
-        const fn = sub ? compile(sub.pattern) : null;
-        const n = fn ? inCat.filter((d) => fn(d.path)).length : inCat.length;
-        const on = (sub?.name ?? null) === st.sub;
-        const off = n === 0 && !on;
-        return h('button', { type: 'button', disabled: off, title: sub ? `${cat.name} ET ${sub.pattern}` : `Toute la catégorie ${cat.name}`,
-          onclick: (e) => { e.stopPropagation(); st.sub = sub?.name ?? null; save(); apply(); },
-          style: { display: 'flex', alignItems: 'center', gap: '5px', padding: '3px 9px', borderRadius: '999px', fontFamily: 'inherit', fontSize: '12px',
-            cursor: off ? 'default' : 'pointer', opacity: off ? 0.4 : 1, fontWeight: on ? 600 : 500,
-            border: `1px solid ${on ? cat.color : C.border}`, background: on ? cat.color : C.bg, color: on ? '#fff' : C.fg } },
-          [label, h('span', { textContent: String(n), style: { fontSize: '11px', opacity: 0.75 } })]);
-      };
-      return h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px', padding: '2px 8px 8px 30px' } },
-        [chip('Tout', null), ...cat.subs.map((s) => chip(s.name || 'Sans nom', s))]);
-    };
     const rows = [row('Tous les fichiers', null)];
-    st.cats.forEach((c) => { rows.push(row(c.name || 'Sans nom', c)); if (c.name === st.active && c.subs.length) rows.push(chips(c)); });
+    st.cats.forEach((c) => {
+      rows.push(row(c.name || 'Sans nom', c));
+      if (c === eff.cat) c.subs.forEach((s) => rows.push(row(s.name || 'Sans nom', c, s)));
+    });
+    const note = eff.note ? h('div', { textContent: eff.note, style: { fontSize: '11px', color: C.muted, padding: '0 2px' } }) : null;
     const banner = !updateAvailable() ? null : h('a', { href: SCRIPT_URL, target: '_blank', rel: 'noopener',
       title: 'Ouvre Tampermonkey pour installer la nouvelle version, puis rechargez la page',
       style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', borderRadius: '8px', textDecoration: 'none',
@@ -369,7 +392,7 @@
       h('button', { type: 'button', textContent: 'Vérifier les mises à jour', disabled: updState === 'checking', onclick: (e) => { e.stopPropagation(); checkUpdate(true); },
         style: { border: 'none', background: 'transparent', color: C.accentFg, cursor: 'pointer', fontFamily: 'inherit', fontSize: '11px', padding: 0 } }),
     ]);
-    panelBody.replaceChildren(...[banner, header, h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', margin: '0 -4px' } }, rows), footer].filter(Boolean));
+    panelBody.replaceChildren(...[banner, header, note, h('div', { style: { display: 'flex', flexDirection: 'column', gap: '2px', margin: '0 -4px' } }, rows), footer].filter(Boolean));
   };
 
   // ----- modal centrée : réglages des catégories
@@ -398,7 +421,9 @@
     const subsEditor = (c, i) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: '8px', borderTop: `1px dashed ${C.border}` } }, [
       h('div', { textContent: 'Sous-catégories (fichier de la catégorie ET motif ci-dessous)', style: { fontSize: '11px', color: C.muted } }),
       ...c.subs.map((s, j) => h('div', { style: { display: 'flex', gap: '6px', alignItems: 'center' } }, [
-        h('span', { textContent: '↳', style: { color: c.color, fontWeight: 700 } }),
+        h('button', { type: 'button', title: 'Changer la couleur de la sous-catégorie',
+          onclick: () => { s.color = SUB_PALETTE[(SUB_PALETTE.indexOf(s.color) + 1) % SUB_PALETTE.length]; live(); renderModal(); },
+          style: { width: '16px', height: '16px', borderRadius: '50%', background: s.color, border: 'none', padding: 0, cursor: 'pointer', flex: 'none' } }),
         h('input', { value: s.name, placeholder: 'Nom (ex. UseCase)', 'data-sub': `${i}-${j}`,
           oninput: (e) => { const old = s.name; s.name = e.target.value; if (st.active === c.name && st.sub === old) st.sub = s.name; live(); },
           style: { ...inputStyle, flex: 1, padding: '6px 8px', fontSize: '12px', fontWeight: 600 } }),
@@ -407,7 +432,7 @@
         iconBtn(I.trash, 'Supprimer la sous-catégorie', () => { if (st.active === c.name && st.sub === s.name) st.sub = null; c.subs.splice(j, 1); live(); renderModal(); }),
       ])),
       h('button', { type: 'button',
-        onclick: () => { c.subs.push({ name: '', pattern: '' }); renderModal(); modalCard.querySelector(`[data-sub="${i}-${c.subs.length - 1}"]`)?.focus(); },
+        onclick: () => { c.subs.push({ name: '', pattern: '', color: SUB_PALETTE[c.subs.length % SUB_PALETTE.length] }); renderModal(); modalCard.querySelector(`[data-sub="${i}-${c.subs.length - 1}"]`)?.focus(); },
         style: { alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: '4px', border: 'none', background: 'transparent', padding: '2px 0',
           color: C.accentFg, cursor: 'pointer', fontFamily: 'inherit', fontSize: '12px' } }, [svg(I.plus, 12), 'Ajouter une sous-catégorie']),
     ]);
@@ -417,6 +442,16 @@
         h('div', { textContent: 'Chaque catégorie devient un onglet dans la bulle.', style: { fontSize: '12px', color: C.muted, marginTop: '2px' } }),
       ]),
       iconBtn(I.x, 'Fermer', closeModal),
+    ]);
+    // portée : catégories communes à tous les repos, ou propres à ce repo (TS, PHP, Rust… n'ont pas les mêmes motifs)
+    const scope = h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 20px', borderBottom: `1px solid ${C.border}`, background: C.subtle } }, [
+      h('div', { style: { flex: 1, minWidth: 0, fontSize: '12px', color: C.muted } }, ownCats()
+        ? ['Ces catégories ne servent que sur ', h('strong', { textContent: REPO, style: { color: C.fg } }), '. Les autres repos utilisent les catégories communes.']
+        : ['Ces catégories sont ', h('strong', { textContent: 'communes à tous les repos', style: { color: C.fg } }), '. Activez l’option pour en définir d’autres sur ce repo.']),
+      toggleSwitch(ownCats(), (v) => {
+        if (!v && !confirm(`Supprimer les catégories propres à ${REPO} et revenir aux catégories communes ?`)) return;
+        setOwnCats(v); st.active = st.cats.some((c) => c.name === st.active) ? st.active : null; apply(); renderModal();
+      }, 'Propres à ce repo'),
     ]);
     const add = h('button', { type: 'button',
       onclick: () => { st.cats.push({ name: '', pattern: '', color: PALETTE[st.cats.length % PALETTE.length], subs: [] }); renderModal();
@@ -437,25 +472,42 @@
       h('button', { type: 'button', textContent: 'Terminé', onclick: closeModal,
         style: { border: 'none', borderRadius: '8px', padding: '8px 18px', background: C.accent, color: '#fff', cursor: 'pointer', fontFamily: 'inherit', fontSize: '13px', fontWeight: 600 } }),
     ]);
-    modalCard.replaceChildren(head, content, foot);
+    modalCard.replaceChildren(head, scope, content, foot);
   };
 
   // ----- application sur la page
-  const paint = (el, color, inset) => {
-    if (color) { el.style.boxShadow = inset ? `inset 3px 0 0 ${color}` : `-4px 0 0 0 ${color}`; el.dataset.rfPaint = '1'; }
+  // colors : [couleur de la catégorie, couleur de la sous-catégorie ?] -> une ou deux bandes côte à côte
+  const paint = (el, colors, inset) => {
+    const list = (colors || []).filter(Boolean);
+    if (list.length) {
+      el.style.boxShadow = list.map((c, i) => (inset ? `inset ${3 * (i + 1)}px 0 0 ${c}` : `-${4 * (i + 1)}px 0 0 0 ${c}`)).join(', ');
+      el.dataset.rfPaint = '1';
+    }
     else if (el.dataset.rfPaint) { el.style.boxShadow = ''; delete el.dataset.rfPaint; }
   };
   let applying = false;
   const apply = () => {
     applying = true;
-    const cat = activeCat();
-    if (st.active && !cat) st.active = null;
-    const sub = activeSub(cat);
-    if (st.sub != null && !sub) st.sub = null;
+    let cat = activeCat();
+    let sub = activeSub(cat);
+    const all = files(); lastAll = all;
+    let note = '';
+    if (all.length && cat) {
+      const label = `${cat.name}${sub ? ` › ${sub.name}` : ''}`;
+      if (sub && !all.some((d) => both(cat, sub)(d.path))) sub = null;
+      if (!all.some((d) => both(cat, null)(d.path))) cat = null;
+      if (cat !== activeCat() || sub !== activeSub(activeCat())) note = `Aucun fichier « ${label} » dans cette PR : filtre élargi.`;
+    }
+    eff = { cat, sub, note };
     const fn = cat ? both(cat, sub) : null;
     const fns = st.cats.map((c) => ({ c, fn: compile(c.pattern) }));
-    const colorOf = (p) => (st.highlight ? fns.find((x) => x.fn(p))?.c.color : null);
-    const all = files(); lastAll = all;
+    const colorOf = (p) => {
+      if (!st.highlight) return null;
+      const c = fns.find((x) => x.fn(p))?.c;
+      if (!c) return null;
+      const s = c.subs.find((x) => compile(x.pattern)(p));
+      return [c.color, s?.color];
+    };
     let vis = 0;
     const hidden = [];
     all.forEach((d) => {
